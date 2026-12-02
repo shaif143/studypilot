@@ -14,7 +14,7 @@ type MermaidModule = (typeof import('mermaid'))['default'];
 
 let loader: Promise<MermaidModule> | null = null;
 
-function loadMermaid(): Promise<MermaidModule> {
+export function loadMermaid(): Promise<MermaidModule> {
   if (!loader) {
     loader = import('mermaid').then((module) => {
       const mermaid = module.default;

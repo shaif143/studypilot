@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import routes_guides
-from app.learning import slide_guide
+from app.learning import guide_visuals, slide_guide
 from app.models.base import (
     GenerationRequest,
     GenerationResult,
@@ -25,7 +25,12 @@ from app.models.base import (
 )
 
 REPLY = """=== SLIDE | overview | What padding is for ===
-Padding adds a border of zeros so the output keeps its size.
+Padding adds a border of extra values, usually zeros, around the input before the kernel
+is applied. It is necessary for two reasons. Without padding the output is smaller than
+the input, so a deep stack of convolutions shrinks the feature map until no spatial
+information remains. And pixels at the edge of the image are covered by fewer kernel
+positions than pixels in the centre, so edge information is under represented. Same
+padding keeps the output the same size as the input; valid padding applies none.
 
 === SLIDE | equation | Output size ===
 $$o = \\frac{n + 2p - k}{s} + 1$$
@@ -58,7 +63,15 @@ class FakeWriter:
     text: str = REPLY
     images: bool = True
     fail: bool = False
+    #: The writer's requests. The illustrator's are counted apart.
     requests: list[GenerationRequest] = field(default_factory=list)
+    figure_requests: list[GenerationRequest] = field(default_factory=list)
+    #: What the illustrator replies.
+    figures: str = "=== NONE ==="
+    #: Replies to give first, one per call, before falling back to ``text``.
+    replies: list[str] = field(default_factory=list)
+    #: Replies the provider reports as having hit its output limit.
+    cut_off: list[str] = field(default_factory=list)
 
     @property
     def info(self) -> ProviderInfo:
@@ -71,10 +84,20 @@ class FakeWriter:
         )
 
     def generate(self, request: GenerationRequest) -> GenerationResult:
-        self.requests.append(request)
         if self.fail:
             raise ProviderUnavailableError("the model is down")
-        return GenerationResult(text=self.text, provider="fake", model="fake-1", generative=True)
+        if request.system is guide_visuals.SYSTEM:
+            self.figure_requests.append(request)
+            return GenerationResult(self.figures, "fake", "fake-1", generative=True)
+        self.requests.append(request)
+        text = self.replies.pop(0) if self.replies else self.text
+        return GenerationResult(
+            text=text,
+            provider="fake",
+            model="fake-1",
+            generative=True,
+            truncated=text in self.cut_off,
+        )
 
 
 @pytest.fixture

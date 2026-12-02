@@ -102,6 +102,10 @@ class GenerationResult:
     output_tokens: int | None = None
     #: Non-fatal notes (truncation, retries, degraded mode) shown to the user.
     warnings: list[str] = field(default_factory=list)
+    #: True when the provider stopped because the output limit was reached, so
+    #: the text ends wherever it happened to be. A caller that needs a whole
+    #: reply (a slide's explanation) asks again rather than keep half of one.
+    truncated: bool = False
 
 
 class ProviderUnavailableError(RuntimeError):

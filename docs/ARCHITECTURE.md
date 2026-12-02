@@ -761,6 +761,62 @@ moves that slide to the front if the model put it elsewhere, so the order is
 a property of the code and not of the reply. Definitions of what is on the
 slide are not marked *Beyond the slide*.
 
+### The checkpoint: is the explanation whole?
+
+A reply can stop anywhere. With reasoning models the output limit covers the
+thinking as well, and a slide with twenty terms needs a long table before
+the explanation starts: at 5,200 tokens that table was all there was room
+for, the provider's `max_tokens` stop was not looked at, and half a table
+was kept as the explanation. Three things now stand in the way.
+
+- **Providers say when they stopped.** `GenerationResult.truncated` is set
+  from Anthropic's `stop_reason`, OpenAI's `finish_reason`, Gemini's
+  `finishReason` and Ollama's `done_reason`.
+- **`learning/guide_check.py` reads the explanation against the slide.** It
+  is code, not a model, so the same input gives the same verdict and it can
+  be run on an explanation kept earlier. It reports a reply that was cut off
+  (the provider said so, a fence was left open, a table row stops mid-way),
+  one that defined the terms and explained nothing, and one that skipped
+  points: the slide's text is joined back from wrapped lines into sentences,
+  links and the multi-line reference at its foot are dropped, and a sentence
+  whose distinctive words barely appear in the teaching slides is a missed
+  point. It errs towards passing: a false alarm costs a model call.
+- **`write_guide` asks again.** Up to `MAX_ATTEMPTS` (3) for a reply that
+  stopped or taught nothing, once more for one that left something out, each
+  time with the problems as instructions and more room. The best attempt is
+  kept, with the verdict in `check` on the response. `GET` re-runs the check
+  on what is stored, and the slide screen rewrites a stored explanation that
+  fails it, once per slide per device, so a slide a model cannot finish does
+  not cost a call on every visit.
+
+### The illustrator
+
+Figures are a call of their own (`learning/guide_visuals.py`), made beside
+the writer's on a second thread and shown the slide image, so neither is
+squeezed by the other's length. The writer is told not to draw. The reply
+is blocks of data, each validated on the server by the rules the app draws
+with, re-serialised, and placed as `visual` slides after the explanation:
+
+- ```` ```diagram ```` — nodes (label, a one or two sentence `detail`, an
+  optional group and shape), labelled edges, and an optional `walk` of
+  stages. The app builds the Mermaid source itself (`lib/diagram.ts`): ids
+  are counters and every label is quoted and escaped by code, so no label
+  can break the figure. `InteractiveDiagram` lets a part be chosen in the
+  drawing or by name to read its detail, lights it and its links, and steps
+  through the walk; a left-to-right figure much wider than its card is
+  redrawn top to bottom. Colours come from the theme tokens. If Mermaid
+  fails, the parts and links are still listed and every detail still opens.
+- ```` ```explore ```` and ```` ```plot ```` as before. An expression is
+  compiled on the server by a Python port of the app's grammar
+  (`learning/expression.py`) and sampled over its range, so a curve the app
+  would refuse or that has no values is caught before it is kept.
+- ```` ```mermaid ```` only for sequence, state, mind-map and timeline
+  diagrams.
+
+A block that fails validation is sent back once with the reason. A slide
+that states a formula and came back with nothing to vary is sent back too.
+What still fails is left out, and the explanation is kept without it.
+
 ### Attachments on a question
 
 `POST /api/tutor/ask` takes `attachments`: up to ten files as name and

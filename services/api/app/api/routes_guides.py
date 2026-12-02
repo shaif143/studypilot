@@ -23,6 +23,7 @@ from app.api.deps import (
 from app.api.schemas import (
     ExplainAllRequest,
     GuideCardOut,
+    GuideCheckOut,
     GuidedPagesOut,
     GuideJobOut,
     SlideGuideOut,
@@ -36,6 +37,7 @@ from app.api.schemas import (
     VideoLinkOut,
 )
 from app.learning import guide_service
+from app.learning.guide_check import GuideCheck, check_guide
 from app.learning.slide_guide import BEYOND_THE_SLIDE, GuideDraft, video_links
 from app.learning.transcripts import TranscriptError, read_transcript
 from app.storage.models import LectureTranscript, SlideGuide
@@ -58,8 +60,20 @@ def _cards_out(cards: list[dict[str, str]]) -> list[GuideCardOut]:
     ]
 
 
-def _stored_out(row: SlideGuide) -> SlideGuideOut:
+def _check_out(check: GuideCheck, attempts: int = 0) -> GuideCheckOut:
+    return GuideCheckOut(complete=check.complete, problems=check.messages(), attempts=attempts)
+
+
+def _recheck(row: SlideGuide, heading: str, text: str) -> GuideCheckOut | None:
+    """The checkpoint run on a kept explanation, which may predate it. No model is called."""
+    if not row.generated_by.startswith("llm:"):
+        return None
+    return _check_out(check_guide(list(row.cards or []), heading=heading, slide_text=text))
+
+
+def _stored_out(row: SlideGuide, check: GuideCheckOut | None = None) -> SlideGuideOut:
     return SlideGuideOut(
+        check=check,
         document_id=row.document_id,
         page_number=row.page_number,
         cards=_cards_out(list(row.cards or [])),
@@ -194,9 +208,11 @@ def read_guide(
     guides: SlideGuidesDep,
 ) -> SlideGuideStatusOut:
     """The teaching slides kept for this page, if any. Never calls a model."""
-    documents.page(user.id, document_id, page_number)  # ownership, and the page exists
+    page = documents.page(user.id, document_id, page_number)  # ownership; the page exists
     row = guides.get(user.id, document_id, page_number)
-    return SlideGuideStatusOut(guide=_stored_out(row) if row else None)
+    if row is None:
+        return SlideGuideStatusOut(guide=None)
+    return SlideGuideStatusOut(guide=_stored_out(row, _recheck(row, page.heading, page.text)))
 
 
 @router.post("/documents/{document_id}/pages/{page_number}/guide", response_model=SlideGuideOut)
@@ -218,10 +234,10 @@ def write_page_guide(
     later gets the slide explained the next time it is opened.
     """
     document = documents.get(user.id, document_id)
-    documents.page(user.id, document_id, page_number)  # the page exists
+    page = documents.page(user.id, document_id, page_number)  # the page exists
     existing = guides.get(user.id, document_id, page_number)
     if existing is not None and not payload.regenerate:
-        return _stored_out(existing)
+        return _stored_out(existing, _recheck(existing, page.heading, page.text))
 
     user_settings = users.settings(user.id)
     level = payload.level or user_settings.explanation_level or "intermediate"
@@ -249,7 +265,7 @@ def write_page_guide(
         return _draft_out(document_id, page_number, level, draft)
 
     row = guide_service.keep(session, user.id, document_id, page_number, level, draft)
-    out = _stored_out(row)
+    out = _stored_out(row, _check_out(draft.check, draft.attempts))
     out.warnings = draft.warnings
     return out
 

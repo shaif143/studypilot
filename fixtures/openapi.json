@@ -3790,6 +3790,30 @@
         "title": "GuideCardOut",
         "type": "object"
       },
+      "GuideCheckOut": {
+        "description": "What the completeness check found in a slide's explanation.",
+        "properties": {
+          "attempts": {
+            "default": 0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "complete": {
+            "default": true,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "title": "GuideCheckOut",
+        "type": "object"
+      },
       "GuideJobOut": {
         "description": "A whole lecture being explained.",
         "properties": {
@@ -5631,6 +5655,16 @@
             },
             "title": "Cards",
             "type": "array"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuideCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "document_id": {
             "title": "Document Id",

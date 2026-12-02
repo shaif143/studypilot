@@ -19,6 +19,7 @@ import { visit } from 'unist-util-visit';
 
 import { calloutTone } from '../lib/blocks';
 import { ExploreChart } from './ExploreChart';
+import { InteractiveDiagram } from './InteractiveDiagram';
 import { MermaidDiagram } from './MermaidDiagram';
 import { PlotChart } from './PlotChart';
 import { SelfCheck, StepThrough } from './TeachingBlocks';
@@ -26,6 +27,7 @@ import { SelfCheck, StepThrough } from './TeachingBlocks';
 /** Fences that become something drawn or interactive rather than code. */
 const RENDERED_FENCES = new Set([
   'language-mermaid',
+  'language-diagram',
   'language-plot',
   'language-explore',
   'language-steps',
@@ -161,6 +163,10 @@ export const GroundedAnswer = memo(function GroundedAnswer({
             // component), so the model's text can only ever produce a picture.
             if (codeClass === 'language-mermaid') {
               return <MermaidDiagram code={String(children).trim()} title="Diagram" paper />;
+            }
+            // Parts and links as data: drawn here, each part answering a click.
+            if (codeClass === 'language-diagram') {
+              return <InteractiveDiagram source={String(children).trim()} />;
             }
             // Sliders over a formula: expressions parsed as data, never run as code.
             if (codeClass === 'language-explore') {

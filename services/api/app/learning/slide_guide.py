@@ -19,17 +19,29 @@ links are built here, so every one of them leads somewhere.
 
 **A format LaTeX survives.**  The reply is delimited Markdown, not JSON: a
 backslash in ``\\frac`` inside a JSON string is exactly what models get wrong.
+
+**Whether it is whole.**  A reply is read against the slide before it is kept
+(``guide_check``): one that stopped part-way, defined the terms and explained
+nothing, or skipped part of the slide is written again with what was missing
+spelled out, up to ``MAX_ATTEMPTS`` times, and the best attempt is kept with
+what is still wrong said plainly.
+
+**Who draws.**  The figures are a separate call (``guide_visuals``) that runs
+beside the writer, so neither job is squeezed by the other's length.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote_plus
 
 from app.agents.prompts import _INJECTION_GUARD, _LEVEL_GUIDANCE
+from app.learning.guide_check import THIN_SLIDE_WORDS, GuideCheck, check_guide, distinctive
+from app.learning.guide_visuals import VisualDraft, draw_visuals
 from app.models.base import (
     Attachment,
     ConsentRequiredError,
@@ -52,8 +64,15 @@ KINDS = (
 )
 #: Kinds whose content is the model's own, not the slide's.
 BEYOND_THE_SLIDE = frozenset({"example", "background"})
-#: The teaching slides themselves, and the terms table in front of them.
+#: The writer's teaching slides, and the terms table in front of them.
 MAX_CARDS = 7
+#: Times the writer is asked before the best attempt is kept as it is.
+MAX_ATTEMPTS = 3
+#: Room for the reply. Reasoning models think inside this limit, and a slide
+#: with twenty terms needs a long table before the explanation starts: at
+#: 5,200 that table was all there was room for.
+WRITER_TOKENS = 12_000
+RETRY_TOKENS = 20_000
 MAX_VIDEO_QUERIES = 3
 #: Longest side of the slide image sent to a model, in pixels.
 IMAGE_MAX_SIDE = 1400
@@ -112,30 +131,11 @@ SYSTEM = (
     "and never quote more than a short phrase.\n"
     "- Then add your own knowledge where the lecturer was brief, under `background` or "
     "`example` as usual.\n\n"
-    "Show it, do not only tell it. Use the visual that fits; a concept slide should have "
-    "at least one, a title slide needs none:\n"
-    "- A structure, process or dependency: a fenced ```mermaid block. Use `flowchart LR` "
-    "or `flowchart TD` for pipelines, `sequenceDiagram` for exchanges over time, "
-    "`stateDiagram-v2` for states, `mindmap` for how ideas group, `timeline` for history. "
-    "Short plain-text labels, no HTML, no styling.\n"
-    "- Fixed numbers or a measured curve: a fenced ```plot block holding one JSON object: "
-    '{"title": "...", "x": "x-axis label", "y": "y-axis label", '
-    '"series": [{"name": "...", "points": [[x, y], ...]}]} '
-    "with at most 3 series of 12 to 40 points each. Compute the points correctly.\n"
-    "- A formula whose behaviour depends on a parameter (a frequency, a window length, a "
-    "learning rate, a filter order): a fenced ```explore block, which the student drives "
-    "with sliders. One JSON object: "
-    '{"title": "...", "x": {"label": "t (ms)", "min": 0, "max": 20}, '
-    '"y": {"label": "amplitude"}, '
-    '"params": [{"name": "f", "label": "frequency (Hz)", "min": 50, "max": 500, '
-    '"value": 100, "step": 10}], '
-    '"curves": [{"name": "signal", "expr": "sin(2*pi*f*x/1000)"}], '
-    '"note": "one sentence saying what to try and what to notice"}. '
-    "At most 3 params and 3 curves. An expr uses x, the param names, numbers, + - * / ^, "
-    "parentheses and these functions only: sin cos tan asin acos atan sinh cosh tanh exp "
-    "ln log10 log2 sqrt abs floor ceil round sign min max sinc rect step, and the "
-    "constants pi and e. Always write multiplication with *. Prefer this to a plot "
-    "whenever a parameter is what the slide is about.\n"
+    "Make it something to work through, not only to read:\n"
+    "- Diagrams, graphs and interactive figures are drawn by an illustrator working "
+    "beside you and are placed after your explanation. Do not write ```mermaid, "
+    "```plot, ```explore or ```diagram blocks yourself, and do not refer to a figure "
+    '"below". Spend your words on the explanation.\n'
     "- A derivation, an algorithm or a calculation with an order to it: a fenced ```steps "
     "block. Each step starts with a line `## <step title>` followed by its Markdown "
     "(LaTeX allowed, no code fences inside). 3 to 7 steps. The student reveals them one "
@@ -183,6 +183,10 @@ class GuideDraft:
     saw_image: bool = False
     used_transcript: bool = False
     warnings: list[str] = field(default_factory=list)
+    #: What the checkpoint found in the attempt that was kept.
+    check: GuideCheck = field(default_factory=GuideCheck)
+    #: Times the writer was asked: more than one means it was written again.
+    attempts: int = 0
 
     @property
     def written(self) -> bool:
@@ -328,6 +332,32 @@ def outline_from_text(heading: str, text: str) -> GuideDraft:
     )
 
 
+def place_figures(cards: list[GuideCard], figures: VisualDraft) -> list[GuideCard]:
+    """The figures as teaching slides, after the explanation they illustrate.
+
+    They follow the last slide that explains the slide itself, so the order
+    read is: the terms, the explanation, the figures, then what goes beyond
+    the slide and the questions.
+    """
+    if not figures.visuals:
+        return cards
+    drawn = [GuideCard("visual", visual.title, visual.markdown()) for visual in figures.visuals]
+    explains = {"overview", "explanation", "equation", "in_class", "visual"}
+    after = max(
+        (index for index, card in enumerate(cards) if card.kind in explains),
+        default=max((i for i, card in enumerate(cards) if card.kind == "terms"), default=-1),
+    )
+    return cards[: after + 1] + drawn + cards[after + 1 :]
+
+
+@dataclass
+class _Attempt:
+    cards: list[GuideCard]
+    queries: list[str]
+    check: GuideCheck
+    result: Any
+
+
 def write_guide(
     *,
     provider: Any,
@@ -343,55 +373,142 @@ def write_guide(
     slide_image: bytes | None = None,
     transcript_excerpts: list[str] | None = None,
 ) -> GuideDraft:
-    """Ask the model for the teaching slides; fall back to the slide's text if it cannot."""
+    """Have the slide explained and illustrated, and check the explanation is whole.
+
+    The writer and the illustrator are asked at the same time. The writer's
+    reply is checked against the slide; one that is not whole is asked for
+    again with what was missing. Falls back to the slide's own text if the
+    writer cannot be reached at all.
+    """
     info = provider.info
     if not info.generative:
         return outline_from_text(heading, text)
 
     image = slide_image if (slide_image and info.accepts_images) else None
-    request = GenerationRequest(
-        system=SYSTEM,
-        user=build_prompt(
-            course_title=course_title,
-            document_title=document_title,
-            page_number=page_number,
-            page_count=page_count,
-            heading=heading,
-            text=text,
-            previous_heading=previous_heading,
-            next_heading=next_heading,
-            level=level,
-            has_image=image is not None,
-            transcript_excerpts=transcript_excerpts,
-        ),
-        question=heading,
-        max_output_tokens=5200,
-        timeout_seconds=150.0,
-        attachments=(
-            [Attachment(media_type="image/png", data=image, label=f"slide {page_number}")]
-            if image
-            else []
-        ),
+    base_prompt = build_prompt(
+        course_title=course_title,
+        document_title=document_title,
+        page_number=page_number,
+        page_count=page_count,
+        heading=heading,
+        text=text,
+        previous_heading=previous_heading,
+        next_heading=next_heading,
+        level=level,
+        has_image=image is not None,
+        transcript_excerpts=transcript_excerpts,
     )
-    try:
-        result = provider.generate(request)
-    except (ProviderUnavailableError, ConsentRequiredError) as exc:
-        log.warning("slide_guide_failed", extra={"reason": str(exc)})
+    attachments = (
+        [Attachment(media_type="image/png", data=image, label=f"slide {page_number}")]
+        if image
+        else []
+    )
+
+    def ask(prompt: str, tokens: int) -> Any:
+        return provider.generate(
+            GenerationRequest(
+                system=SYSTEM,
+                user=prompt,
+                question=heading,
+                max_output_tokens=tokens,
+                timeout_seconds=240.0,
+                attachments=attachments,
+            )
+        )
+
+    # A title or an agenda has nothing to draw, unless the slide is a picture.
+    wants_figures = image is not None or len(distinctive(text)) >= THIN_SLIDE_WORDS
+    best: _Attempt | None = None
+    attempts = 0
+    failure: Exception | None = None
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="slide-figures") as pool:
+        drawing = (
+            pool.submit(
+                draw_visuals,
+                provider=provider,
+                course_title=course_title,
+                document_title=document_title,
+                page_number=page_number,
+                page_count=page_count,
+                heading=heading,
+                text=text,
+                level=level,
+                slide_image=image,
+            )
+            if wants_figures
+            else None
+        )
+
+        prompt, tokens = base_prompt, WRITER_TOKENS
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                result = ask(prompt, tokens)
+            except (ProviderUnavailableError, ConsentRequiredError) as exc:
+                log.warning("slide_guide_failed", extra={"reason": str(exc)})
+                failure = exc
+                break
+            attempts += 1
+            cards, queries = parse_guide(result.text)
+            if not cards:
+                fixes = ["The reply had no teaching slides in the format asked for."]
+                hard = True
+            else:
+                check = check_guide(
+                    cards,
+                    heading=heading,
+                    slide_text=text,
+                    truncated=bool(getattr(result, "truncated", False)),
+                    finished=bool(_VIDEOS.search(result.text)),
+                )
+                if best is None or check.score() < best.check.score():
+                    best = _Attempt(cards, queries, check, result)
+                if check.complete:
+                    break
+                fixes = [problem.fix for problem in check.blocking]
+                hard = check.hard
+                log.info(
+                    "slide_guide_incomplete",
+                    extra={
+                        "page": page_number,
+                        "attempt": attempt + 1,
+                        "problems": [problem.code for problem in check.blocking],
+                    },
+                )
+            # A reply that stopped or taught nothing is worth every attempt; one
+            # that only left something out gets one more.
+            if attempt >= 1 and not hard:
+                break
+            prompt = (
+                base_prompt
+                + "\n\nAn earlier attempt at this was checked against the slide and was "
+                "not complete:\n"
+                + "\n".join(f"- {fix}" for fix in fixes)
+                + "\n\nWrite the whole reply again from the start, complete this time."
+            )
+            tokens = RETRY_TOKENS
+
+        figures = drawing.result() if drawing is not None else VisualDraft(none_needed=True)
+
+    if best is None:
         draft = outline_from_text(heading, text)
-        draft.warnings.insert(0, f"The AI model could not be used: {exc}")
+        draft.warnings.insert(
+            0,
+            f"The AI model could not be used: {failure}"
+            if failure
+            else "The model returned nothing usable for this slide.",
+        )
         return draft
 
-    cards, queries = parse_guide(result.text)
-    if not cards:
-        draft = outline_from_text(heading, text)
-        draft.warnings.insert(0, "The model returned nothing usable for this slide.")
-        return draft
+    # What is still wrong is carried in ``check``, where the page reads it.
+    warnings = list(best.result.warnings) + list(figures.warnings)
     return GuideDraft(
-        cards=cards,
-        video_queries=queries or ([heading] if heading else []),
-        generated_by=f"llm:{result.provider}",
-        model=result.model,
+        cards=place_figures(best.cards, figures),
+        video_queries=best.queries or ([heading] if heading else []),
+        generated_by=f"llm:{best.result.provider}",
+        model=best.result.model,
         saw_image=image is not None,
         used_transcript=bool(transcript_excerpts),
-        warnings=list(result.warnings),
+        warnings=warnings,
+        check=best.check,
+        attempts=attempts,
     )

@@ -842,6 +842,16 @@ export interface VideoLink {
   url: string;
 }
 
+/** What the completeness check found in a slide's explanation. */
+export interface GuideCheck {
+  /** False when the explanation stopped part-way or skipped part of the slide. */
+  complete: boolean;
+  /** What is missing, as sentences. */
+  problems: string[];
+  /** Times the writer was asked this time; 0 for one read back from storage. */
+  attempts: number;
+}
+
 export interface SlideGuide {
   document_id: string;
   page_number: number;
@@ -858,6 +868,8 @@ export interface SlideGuide {
   saved: boolean;
   warnings: string[];
   updated_at: string | null;
+  /** Absent for the slide's own text, which is not an explanation. */
+  check?: GuideCheck | null;
 }
 
 export interface SlideGuideStatus {

@@ -66,10 +66,24 @@ describe('the expression language', () => {
       '__proto__',
       'toString()',
       'hasOwnProperty(1)',
-      '1'.repeat(400),
+      '1'.repeat(1300),
+      `${'('.repeat(60)}x${')'.repeat(60)}`,
     ]) {
       expect(compileExpression(source, ['x']), source).toBeNull();
     }
+  });
+
+  it('takes a formula written out with its cases, long and nested as that is', () => {
+    // A damped response, under and over the critical value in one expression:
+    // correct, a few hundred characters long and a dozen brackets deep.
+    const w = 'sqrt(max(abs(K/M-(B/(2*M))^2),0.000001))';
+    const source =
+      `exp(-B/(2*M)*x)*(step(K/M-(B/(2*M))^2)*(cos((${w})*x)+(B/(2*M))/(${w})*sin((${w})*x))` +
+      `+(1-step(K/M-(B/(2*M))^2))*(cosh((${w})*x)+(B/(2*M))/(${w})*sinh((${w})*x)))`;
+    expect(source.length).toBeGreaterThan(300);
+    const compiled = compileExpression(source, ['x', 'K', 'B', 'M']);
+    expect(compiled).not.toBeNull();
+    expect(compiled?.({ x: 0, K: 500, B: 5, M: 0.5 })).toBeCloseTo(1);
   });
 
   it('gives a gap, not an exception, where a formula has no value', () => {
@@ -124,7 +138,9 @@ describe('parseExploreSpec', () => {
     expect(bad({ params: [{ name: 'x', min: 0, max: 1 }] })).toBeNull();
     expect(bad({ params: [{ name: 'a b', min: 0, max: 1 }] })).toBeNull();
     expect(bad({ params: [{ name: 'k', min: 2, max: 1 }] })).toBeNull();
-    expect(bad({ params: Array.from({ length: 4 }, (_, i) => ({ name: `p${i}`, min: 0, max: 1 })) })).toBeNull();
+    expect(
+      bad({ params: Array.from({ length: 4 }, (_, i) => ({ name: `p${i}`, min: 0, max: 1 })) }),
+    ).toBeNull();
   });
 });
 
@@ -139,7 +155,9 @@ describe('steps, self-checks and callouts', () => {
   });
 
   it('pairs questions with their answers', () => {
-    const items = parseQuiz('Q: Why pad?\nA: To keep the size,\nand the borders.\n\n2. Q: And stride?\nA: Step size.');
+    const items = parseQuiz(
+      'Q: Why pad?\nA: To keep the size,\nand the borders.\n\n2. Q: And stride?\nA: Step size.',
+    );
     expect(items).toEqual([
       { question: 'Why pad?', answer: 'To keep the size,\nand the borders.' },
       { question: 'And stride?', answer: 'Step size.' },
@@ -209,7 +227,10 @@ describe('in an answer', () => {
 
   it('keeps a self-check answer hidden until it is asked for', async () => {
     render(
-      <GroundedAnswer markdown={'```quiz\nQ: Why pad?\nA: To keep the size.\n```'} citations={[]} />,
+      <GroundedAnswer
+        markdown={'```quiz\nQ: Why pad?\nA: To keep the size.\n```'}
+        citations={[]}
+      />,
     );
     expect(screen.getByText('Why pad?')).toBeInTheDocument();
     expect(screen.queryByText('To keep the size.')).toBeNull();

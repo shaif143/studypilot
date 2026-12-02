@@ -77,12 +77,35 @@ const DWELL_MS = 600;
 const SLIDE_SPLIT: SplitLimits = { min: 18, max: 78, initial: 33.3 };
 const SLIDE_SPLIT_KEY = 'studypilot.study.split';
 
+/** Slides whose kept explanation has already been written again automatically, on this device. */
+const REWRITTEN_KEY = 'studypilot.guide.rewritten';
+
+function rewrittenKeys(): string[] {
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(REWRITTEN_KEY) ?? '[]');
+    return Array.isArray(stored) ? stored.filter((item) => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+const wasRewritten = (key: string) => rewrittenKeys().includes(key);
+
+function rememberRewritten(key: string) {
+  try {
+    const keys = [...rewrittenKeys().filter((item) => item !== key), key].slice(-400);
+    window.localStorage.setItem(REWRITTEN_KEY, JSON.stringify(keys));
+  } catch {
+    // Without storage it is remembered for this visit only, by the request being in flight.
+  }
+}
+
 const KINDS: Record<string, { label: string; icon: React.ReactNode }> = {
   terms: { label: 'Terms and symbols', icon: <BookA size={11} /> },
   overview: { label: 'Overview', icon: <BookOpen size={11} /> },
   explanation: { label: 'Explanation', icon: <Lightbulb size={11} /> },
   equation: { label: 'Equation', icon: <Sigma size={11} /> },
-  visual: { label: 'Visual', icon: <ChartLine size={11} /> },
+  visual: { label: 'See it', icon: <ChartLine size={11} /> },
   example: { label: 'Worked example', icon: <PencilLine size={11} /> },
   background: { label: 'Background', icon: <Library size={11} /> },
   in_class: { label: 'From the class', icon: <Mic size={11} /> },
@@ -158,6 +181,42 @@ export function SlideStudyScreen() {
     }, DWELL_MS);
     return () => window.clearTimeout(handle);
   }, [allowCloud, consentKnown, documentId, nothingWritten, pageNumber, writeGuide]);
+
+  // The checkpoint. An explanation kept earlier that turns out not to be whole
+  // (it stopped part-way, or skipped part of the slide) is written again
+  // without being asked: once per slide on this device, so a slide a model
+  // cannot finish does not cost a call every time it is opened. One that was
+  // only just written has already had its attempts and is left as it is.
+  const kept = guide.data?.guide;
+  const needsRewrite =
+    Boolean(kept?.saved) && kept?.check?.complete === false && kept.check.attempts === 0;
+  const modelReady =
+    Boolean(activeProvider?.generative) && (allowCloud || !activeProvider?.sends_data_off_device);
+  const keptLevel = kept?.level;
+  useEffect(() => {
+    if (!documentId || !consentKnown || !needsRewrite || !modelReady || writing) return;
+    const key = `${documentId}:${pageNumber}`;
+    if (wasRewritten(key)) return;
+    const handle = window.setTimeout(() => {
+      rememberRewritten(key);
+      writeGuide({
+        allow_cloud: allowCloud,
+        regenerate: true,
+        level: (keptLevel as ExplanationLevel | undefined) ?? null,
+      });
+    }, DWELL_MS);
+    return () => window.clearTimeout(handle);
+  }, [
+    allowCloud,
+    consentKnown,
+    documentId,
+    keptLevel,
+    modelReady,
+    needsRewrite,
+    pageNumber,
+    writeGuide,
+    writing,
+  ]);
 
   // Arrow keys turn slides, unless something is being typed.
   useEffect(() => {
@@ -672,7 +731,7 @@ function WritingPlaceholder({ generative }: { generative: boolean }) {
       <p className="flex items-center gap-2 text-[0.8125rem] text-[var(--text-secondary)]">
         <Spinner size={12} />
         {generative
-          ? 'Writing the explanation for this slide. The first time takes up to a minute; after that it opens at once.'
+          ? 'Writing the explanation, drawing its figures and checking that nothing on the slide was missed. The first time takes a minute or two; after that it opens at once.'
           : 'Preparing this slide…'}
       </p>
       <Skeleton className="h-40" />
@@ -691,8 +750,36 @@ function GuideView({
   openVideo: (url: string) => void;
 }) {
   const written = guide.generated_by.startsWith('llm:');
+  const check = guide.check;
   return (
     <div className={`space-y-4 ${rewriting ? 'opacity-60' : ''}`}>
+      {check && !check.complete ? (
+        <Callout
+          tone="caution"
+          icon={<AlertTriangle size={14} />}
+          title={
+            rewriting
+              ? 'This explanation is not complete. Writing it again…'
+              : 'This explanation was checked against the slide and is not complete'
+          }
+        >
+          <ul className="list-disc space-y-0.5 pl-4">
+            {check.problems.map((problem) => (
+              <li key={problem} className="[overflow-wrap:anywhere]">
+                {problem}
+              </li>
+            ))}
+          </ul>
+          {!rewriting ? (
+            <p className="mt-1">
+              {check.attempts > 0
+                ? `It was written ${check.attempts} times and this is the best of them. `
+                : ''}
+              Press <strong>Explain again</strong> to have it written once more.
+            </p>
+          ) : null}
+        </Callout>
+      ) : null}
       {guide.warnings.map((warning) => (
         <Callout key={warning} tone="caution" icon={<AlertTriangle size={14} />}>
           {warning}{' '}
@@ -744,8 +831,17 @@ function GuideView({
         <p className="text-[0.6875rem] text-[var(--text-muted)]">
           Written by {guide.model || guide.generated_by.slice(4)}
           {guide.saw_image ? ', which was shown the slide itself' : ' from the slide’s text'}
-          {guide.used_transcript ? ' and what was said in class' : ''}. Check anything that matters
-          against the original.
+          {guide.used_transcript ? ' and what was said in class' : ''}.{' '}
+          {check?.complete ? (
+            <span data-testid="guide-checked">
+              Checked against the slide: every point on it is explained
+              {check.attempts > 1
+                ? `, after it was written again ${check.attempts === 2 ? 'once' : 'twice'}`
+                : ''}
+              .{' '}
+            </span>
+          ) : null}
+          Check anything that matters against the original.
         </p>
       ) : null}
     </div>
@@ -755,7 +851,7 @@ function GuideView({
 function GuideCardView({ card, index, total }: { card: GuideCard; index: number; total: number }) {
   const kind = KINDS[card.kind] ?? KINDS.explanation;
   return (
-    <article className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] shadow-[var(--shadow-card)]">
+    <article className="overflow-clip rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] shadow-[var(--shadow-card)]">
       <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-sunken)] px-4 py-2">
         <Badge tone="accent" icon={kind?.icon}>
           {kind?.label}

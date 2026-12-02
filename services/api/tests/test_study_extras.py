@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from app.api import routes_guides
 from app.ingestion import local_folders
-from app.learning import guide_service, transcripts
+from app.learning import guide_service, guide_visuals, slide_guide, transcripts
 from app.models.base import GenerationRequest, GenerationResult, ProviderInfo
 
 REPLY = """=== SLIDE | overview | What this slide says ===
@@ -57,6 +57,9 @@ class FakeWriter:
         )
 
     def generate(self, request: GenerationRequest) -> GenerationResult:
+        if request.system is guide_visuals.SYSTEM:
+            # The illustrator's call: these tests are about the writer's.
+            return GenerationResult("=== NONE ===", "fake", "fake-1", generative=True)
         self.requests.append(request)
         return GenerationResult(text=self.text, provider="fake", model="fake-1", generative=True)
 
@@ -66,6 +69,9 @@ def writer(monkeypatch) -> FakeWriter:
     fake = FakeWriter()
     monkeypatch.setattr(routes_guides, "resolve_provider", lambda *a, **k: (fake, []))
     monkeypatch.setattr(guide_service, "resolve_provider", lambda *a, **k: (fake, []))
+    # One short reply stands for every slide here, so the completeness check would
+    # ask for each again; what these tests count is slides, not attempts.
+    monkeypatch.setattr(slide_guide, "MAX_ATTEMPTS", 1)
     return fake
 
 

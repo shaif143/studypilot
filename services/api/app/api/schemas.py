@@ -943,6 +943,17 @@ class VideoLinkOut(BaseModel):
     url: str
 
 
+class GuideCheckOut(BaseModel):
+    """What the completeness check found in a slide's explanation."""
+
+    #: False when the explanation stopped part-way or skipped part of the slide.
+    complete: bool = True
+    #: What is missing, as sentences for the student.
+    problems: list[str] = Field(default_factory=list)
+    #: Times the writer was asked this time; 0 for an explanation read back from storage.
+    attempts: int = 0
+
+
 class SlideGuideOut(BaseModel):
     document_id: str
     page_number: int
@@ -959,6 +970,8 @@ class SlideGuideOut(BaseModel):
     saved: bool = True
     warnings: list[str] = Field(default_factory=list)
     updated_at: datetime | None = None
+    #: The checkpoint's verdict. Absent for the slide's own text, which is not an explanation.
+    check: GuideCheckOut | None = None
 
 
 class SlideGuideStatusOut(BaseModel):

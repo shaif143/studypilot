@@ -296,6 +296,7 @@ class OllamaProvider:
             generative=True,
             input_tokens=data.get("prompt_eval_count"),
             output_tokens=data.get("eval_count"),
+            truncated=data.get("done_reason") == "length",
         )
 
 
@@ -407,6 +408,7 @@ class AnthropicProvider:
             generative=True,
             input_tokens=usage.get("input_tokens"),
             output_tokens=usage.get("output_tokens"),
+            truncated=data.get("stop_reason") == "max_tokens",
         )
 
     def _post(self, body: dict[str, object], timeout: float) -> dict[str, Any]:
@@ -593,6 +595,7 @@ class OpenAIProvider:
             generative=True,
             input_tokens=usage.get("prompt_tokens"),
             output_tokens=usage.get("completion_tokens"),
+            truncated=(data.get("choices") or [{}])[0].get("finish_reason") == "length",
         )
 
 
@@ -710,6 +713,7 @@ class GeminiProvider:
             ),
             generative=True,
             input_tokens=usage.get("promptTokenCount"),
+            truncated=candidates[0].get("finishReason") == "MAX_TOKENS",
             output_tokens=usage.get("candidatesTokenCount"),
         )
 

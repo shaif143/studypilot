@@ -303,6 +303,111 @@
     accent-color: var(--color-accent-600);
     height: 1.25rem;
   }
+
+  /*
+   * A ```diagram block. The layout is Mermaid's and the colours are these:
+   * Mermaid writes its own colours into the drawing under an id selector, so
+   * each rule here has to insist. Drawn from the same tokens as everything
+   * else, it reads the same on the light and the dark surface.
+   */
+  .sp-diagram-drawing svg {
+    display: block;
+    margin: 0 auto;
+  }
+  .sp-diagram-fit svg {
+    max-width: 100% !important;
+    /* Shrunk to fit, but not past where the labels can be read: then it scrolls. */
+    min-width: calc(var(--natural-width, 0px) * 0.8);
+    height: auto !important;
+  }
+  .sp-diagram .node rect,
+  .sp-diagram .node polygon,
+  .sp-diagram .node circle,
+  .sp-diagram .node ellipse,
+  .sp-diagram .node path {
+    fill: var(--surface-raised) !important;
+    stroke: var(--border-strong) !important;
+    stroke-width: 1.25px !important;
+    transition:
+      fill 120ms,
+      stroke 120ms;
+  }
+  .sp-diagram .node text,
+  .sp-diagram .node .label,
+  .sp-diagram .node .nodeLabel {
+    fill: var(--text-primary) !important;
+    color: var(--text-primary) !important;
+    stroke: none !important;
+  }
+  .sp-diagram .cluster rect {
+    fill: var(--surface-sunken) !important;
+    stroke: var(--border-subtle) !important;
+    stroke-dasharray: 4 3;
+  }
+  .sp-diagram .cluster text,
+  .sp-diagram .cluster .nodeLabel,
+  .sp-diagram .cluster-label {
+    fill: var(--text-secondary) !important;
+    color: var(--text-secondary) !important;
+  }
+  .sp-diagram .flowchart-link {
+    stroke: var(--text-muted) !important;
+    stroke-width: 1.5px !important;
+    transition:
+      stroke 120ms,
+      opacity 120ms;
+  }
+  .sp-diagram marker path,
+  .sp-diagram .marker {
+    fill: var(--text-muted) !important;
+    stroke: var(--text-muted) !important;
+  }
+  .sp-diagram .edgeLabel,
+  .sp-diagram .edgeLabel text,
+  .sp-diagram .edgeLabel .label {
+    fill: var(--text-secondary) !important;
+    color: var(--text-secondary) !important;
+  }
+  .sp-diagram .edgeLabel rect,
+  .sp-diagram .labelBkg,
+  .sp-diagram .edgeLabel .background {
+    fill: var(--surface-page) !important;
+    background: var(--surface-page) !important;
+    opacity: 1 !important;
+  }
+  .sp-diagram [data-part] {
+    cursor: pointer;
+    outline: none;
+    transition: opacity 120ms;
+  }
+  .sp-diagram [data-part]:hover rect,
+  .sp-diagram [data-part]:hover polygon,
+  .sp-diagram [data-part]:hover path,
+  .sp-diagram [data-part]:focus-visible rect,
+  .sp-diagram [data-part]:focus-visible polygon,
+  .sp-diagram [data-part]:focus-visible path {
+    stroke: var(--border-focus) !important;
+    stroke-width: 2px !important;
+  }
+  .sp-diagram .sp-part-on rect,
+  .sp-diagram .sp-part-on polygon,
+  .sp-diagram .sp-part-on circle,
+  .sp-diagram .sp-part-on ellipse,
+  .sp-diagram .sp-part-on path {
+    fill: var(--surface-selected) !important;
+    stroke: var(--border-focus) !important;
+    stroke-width: 2px !important;
+  }
+  .sp-diagram .sp-part-off {
+    opacity: 0.38;
+  }
+  .sp-diagram .sp-link-on {
+    stroke: var(--border-focus) !important;
+    stroke-width: 2.25px !important;
+  }
+  .sp-diagram .sp-link-off {
+    opacity: 0.22;
+  }
   .sp-prose a {
     color: var(--text-accent);
     text-decoration: underline;

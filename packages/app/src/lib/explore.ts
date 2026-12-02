@@ -88,7 +88,7 @@ export function parseExploreSpec(source: string): ExploreSpec | null {
   for (const [index, entry] of rawCurves.entries()) {
     if (!entry || typeof entry !== 'object') return null;
     const item = entry as Record<string, unknown>;
-    const expr = text(item.expr, 300);
+    const expr = text(item.expr, 1200);
     const evaluate = compileExpression(expr, variables);
     if (!evaluate) return null;
     curves.push({ name: text(item.name, 60) || `Curve ${index + 1}`, expr, evaluate });

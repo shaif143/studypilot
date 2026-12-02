@@ -54,8 +54,10 @@ type Token =
   | { type: 'name'; value: string }
   | { type: 'op'; value: string };
 
-const MAX_LENGTH = 300;
-const MAX_DEPTH = 40;
+const MAX_LENGTH = 1200;
+// Each bracket costs five of these: about thirty brackets deep. At 40, a damped
+// response written out with its cases, which is a correct formula, was refused.
+const MAX_DEPTH = 160;
 
 function tokenise(source: string): Token[] | null {
   const tokens: Token[] = [];

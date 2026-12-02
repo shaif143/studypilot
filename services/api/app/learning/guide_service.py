@@ -39,9 +39,10 @@ from app.storage.repositories import (
 
 log = logging.getLogger(__name__)
 
-#: Slides written at once. Enough to turn half an hour into ten minutes
-#: without tripping a provider's rate limit on a personal key.
-PARALLEL_SLIDES = 3
+#: Slides written at once. Each is two calls side by side, the writer and the
+#: illustrator, so two slides is four requests in flight: enough to turn an
+#: hour into a quarter of one without tripping a personal key's rate limit.
+PARALLEL_SLIDES = 2
 #: Give up after this many slides in a row come back unwritten: the model is
 #: unreachable or refusing, and the rest would fail the same way.
 MAX_CONSECUTIVE_FAILURES = 3
