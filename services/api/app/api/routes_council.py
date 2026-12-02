@@ -262,10 +262,91 @@ def rename_folder(
     return _folders_out(user.id, folder.course_id, folders)
 
 
+def _remove_documents(context: ContextDep, documents: DocumentsDep, rows: list) -> int:
+    """Delete documents completely: rows, passages, both indexes, previews and files."""
+    from app.ingestion.removal import remove_document
+    from app.storage.repositories import ChunkRepository
+
+    chunks = ChunkRepository(documents.session)
+    for document in rows:
+        remove_document(
+            context=context,
+            session=documents.session,
+            documents=documents,
+            chunks=chunks,
+            document=document,
+        )
+    return len(rows)
+
+
+def _unlink_local_folders(user_id: str, folder_id: str, documents: DocumentsDep) -> None:
+    """Stop following folders on this machine that were linked into a deleted folder."""
+    from app.ingestion import local_folders
+    from app.storage.repositories import LocalFolderRepository
+
+    links = LocalFolderRepository(documents.session)
+    for link in links.links(user_id):
+        if link.folder_id == folder_id:
+            local_folders.cancel_scan(link.id)
+            links.unlink(user_id, link.id)
+
+
 @router.delete("/folders/{folder_id}", response_model=list[FolderOut])
-def delete_folder(folder_id: str, user: UserDep, folders: FoldersDep) -> list[FolderOut]:
-    """Remove a folder. The files in it stay in the course, unfiled."""
+def delete_folder(
+    folder_id: str,
+    context: ContextDep,
+    user: UserDep,
+    folders: FoldersDep,
+    documents: DocumentsDep,
+    keep_briefs: bool = False,
+) -> list[FolderOut]:
+    """Delete a folder.
+
+    A folder of lectures only groups them: the lectures stay in the course,
+    where they are still listed. A folder of an assignment is the assignment:
+    the files that came with it exist nowhere else on the screen, so they are
+    deleted with it rather than left in the course, counted and searched but
+    never shown. Its briefs go too, with their guides, unless asked to be
+    kept; a kept brief is listed outside any folder.
+    """
     folder = folders.get(user.id, folder_id)
     course_id = folder.course_id
+    if folder.section == "assignments":
+        inside = [
+            document
+            for document in documents.list(user.id, course_id)
+            if document.folder_id == folder.id
+        ]
+        doomed = [
+            document for document in inside if not (keep_briefs and document.kind == "assignment")
+        ]
+        _unlink_local_folders(user.id, folder.id, documents)
+        _remove_documents(context, documents, doomed)
     folders.delete(user.id, folder_id)
     return _folders_out(user.id, course_id, folders)
+
+
+@router.delete("/courses/{course_id}/assignment-files/unfiled")
+def delete_unfiled_assignment_files(
+    course_id: str,
+    context: ContextDep,
+    user: UserDep,
+    courses: CoursesDep,
+    folders: FoldersDep,
+    documents: DocumentsDep,
+) -> dict[str, int]:
+    """Delete an assignment's files that are in no folder any more.
+
+    They belong to an assignment by being in its folder. One whose folder is
+    gone is shown on no screen, and still counts as a document of the course
+    and is still found by a search. This removes them.
+    """
+    courses.get(user.id, course_id)
+    known = {folder.id for folder in folders.list(user.id, course_id)}
+    orphans = [
+        document
+        for document in documents.list(user.id, course_id)
+        if document.kind == "assignment_file"
+        and (not document.folder_id or document.folder_id not in known)
+    ]
+    return {"removed": _remove_documents(context, documents, orphans)}

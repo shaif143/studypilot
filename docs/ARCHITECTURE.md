@@ -828,6 +828,15 @@ carries a `kind` and a `folder_id`, so its files land beside the brief.
 `assignment_file` documents are not briefs and not lectures: they are left
 out of the assignments list, the course's slides, quizzes and exam analysis.
 
+Because the folder is the only place such a file is shown, deleting an
+assignment's folder deletes what is in it: the files, their pages, passages
+and index entries, and any link to a folder on disk; the briefs too, unless
+asked to be kept. It is asked about first, with the counts. A folder of
+lectures still only groups them, since a lecture is listed with or without
+one. `DELETE /api/courses/{id}/assignment-files/unfiled` removes files that
+an earlier version left in a course after their folder was deleted, and the
+Assignments screen says when there are any.
+
 More kinds of file are read, because an assignment is rarely a PDF.
 `ingestion/textfiles.py` lays text, Markdown, code and data files, and Word
 documents, out as pages through the notebook renderer: text and code as

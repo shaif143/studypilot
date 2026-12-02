@@ -67,6 +67,7 @@ import {
   useDeleteDocument,
   useDocuments,
   useDraftAssignmentPlan,
+  useFolderActions,
   useFolders,
   useSetDocumentKind,
   useSetStepApproval,
@@ -119,6 +120,17 @@ export function AssignmentsScreen() {
 
   const current =
     assignments.data?.find((a) => a.document.id === selected) ?? assignments.data?.[0] ?? null;
+  // An assignment's files belong to it by being in its folder. One in no
+  // folder of this course is on no screen: say so, and offer to delete it.
+  const folderIds = new Set((folders.data ?? []).map((folder) => folder.id));
+  const leftBehind =
+    folders.data && documents.data
+      ? documents.data.filter(
+          (document) =>
+            document.kind === 'assignment_file' &&
+            (!document.folder_id || !folderIds.has(document.folder_id)),
+        ).length
+      : 0;
 
   return (
     <>
@@ -153,6 +165,7 @@ export function AssignmentsScreen() {
         <div className="grid grid-cols-1 gap-4 @5xl:grid-cols-[280px_minmax(0,1fr)]">
           <div className="min-w-0 space-y-3">
             <UploadBrief courseId={courseId} onUploaded={(id) => setSelected(id)} />
+            <LeftBehind courseId={courseId} count={leftBehind} />
             {assignments.isPending ? (
               <Skeleton className="h-24" />
             ) : (assignments.data && assignments.data.length > 0) || filed.groups.length > 0 ? (
@@ -241,6 +254,14 @@ function FolderGroup({
         folder={folder}
         count={briefs.length + files.length}
         actions={adding.buttons}
+        removeControl={
+          <DeleteAssignmentFolder
+            courseId={courseId}
+            folder={folder}
+            briefs={briefs.length}
+            files={files.length}
+          />
+        }
       />
       {adding.outcome}
       {briefs.length > 0 ? (
@@ -294,6 +315,130 @@ function FolderGroup({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Deleting an assignment's folder deletes the assignment: the files that came
+ * with it are shown nowhere else, so they are not left behind in the course.
+ * It is asked about first, with what will go.
+ */
+function DeleteAssignmentFolder({
+  courseId,
+  folder,
+  briefs,
+  files,
+}: {
+  courseId: string;
+  folder: CourseFolder;
+  briefs: number;
+  files: number;
+}) {
+  const { removeWithFiles } = useFolderActions(courseId);
+  const [open, setOpen] = useState(false);
+  const [keepBriefs, setKeepBriefs] = useState(false);
+  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const empty = briefs + files === 0;
+
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`Delete the folder ${folder.name}`}
+        title="Delete this folder and what is in it"
+        loading={removeWithFiles.isPending}
+        onClick={() =>
+          empty ? removeWithFiles.mutate({ id: folder.id, keepBriefs }) : setOpen(true)
+        }
+      >
+        <Trash2 size={13} />
+      </Button>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title={`Delete “${folder.name}” and what is in it?`}
+        description={
+          [
+            files > 0 ? `${plural(files, 'file')} of this assignment` : '',
+            briefs > 0 && !keepBriefs
+              ? `${plural(briefs, 'brief')}, with ${briefs === 1 ? 'its' : 'their'} guides and checked attempts`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' and ') +
+          ' will be deleted from this course for good: the files, their pages and what was indexed from them. Files on your own computer are not touched.'
+        }
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={removeWithFiles.isPending}
+              onClick={() =>
+                removeWithFiles.mutate(
+                  { id: folder.id, keepBriefs },
+                  { onSuccess: () => setOpen(false) },
+                )
+              }
+            >
+              Delete folder
+            </Button>
+          </>
+        }
+      >
+        {briefs > 0 ? (
+          <label className="flex items-start gap-2 text-[0.8125rem] text-[var(--text-secondary)]">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[var(--color-accent-600)]"
+              checked={keepBriefs}
+              onChange={(event) => setKeepBriefs(event.target.checked)}
+            />
+            Keep the {briefs === 1 ? 'brief' : 'briefs'} and delete only the other files
+          </label>
+        ) : null}
+        {removeWithFiles.error ? (
+          <Callout tone="danger" className="mt-3" icon={<AlertTriangle size={14} />}>
+            {describeError(removeWithFiles.error)}
+          </Callout>
+        ) : null}
+      </Dialog>
+    </>
+  );
+}
+
+/**
+ * Files of an assignment whose folder was deleted before deleting a folder
+ * took its files with it. They are on no screen, so this is where they are
+ * said to exist and can be removed.
+ */
+function LeftBehind({ courseId, count }: { courseId: string; count: number }) {
+  const { clearUnfiled } = useFolderActions(courseId);
+  if (count === 0) return null;
+  return (
+    <Callout tone="caution" icon={<AlertTriangle size={14} />}>
+      <p>
+        {count} file{count === 1 ? ' is' : 's are'} left in this course from an assignment folder
+        that was deleted. {count === 1 ? 'It is' : 'They are'} in no assignment, but still counted
+        and searched.
+      </p>
+      {clearUnfiled.error ? (
+        <p className="mt-1 text-[var(--signal-danger)]">{describeError(clearUnfiled.error)}</p>
+      ) : null}
+      <Button
+        size="sm"
+        variant="danger"
+        className="mt-2"
+        icon={<Trash2 size={13} />}
+        loading={clearUnfiled.isPending}
+        onClick={() => clearUnfiled.mutate()}
+      >
+        {clearUnfiled.isPending ? 'Deleting…' : `Delete ${count === 1 ? 'it' : `all ${count}`}`}
+      </Button>
+    </Callout>
   );
 }
 

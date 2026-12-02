@@ -422,3 +422,117 @@ def test_a_linked_folders_files_are_filed_as_the_assignments_own(
     assert {d["kind"] for d in documents} == {"assignment_file"}
     assert {d["folder_id"] for d in documents} == {folder["id"]}
     assert client.get(f"/api/courses/{course['id']}/assignments").json() == []
+
+
+# --- deleting an assignment leaves nothing behind -----------------------------------------
+def _documents(client: TestClient, course: dict) -> list[dict]:
+    return client.get("/api/documents", params={"course_id": course["id"]}).json()
+
+
+def test_deleting_an_assignments_folder_deletes_its_files_and_its_brief(
+    client: TestClient, course: dict, indexed_document: dict, sample_pdf_bytes: bytes
+):
+    folder = _folder(client, course)
+    brief = _brief(client, course, sample_pdf_bytes)
+    client.patch(f"/api/documents/{brief['id']}", json={"folder_id": folder["id"]})
+    form = {"kind": "assignment_file", "folder_id": folder["id"]}
+    _upload(client, course, "starter.ipynb", NOTEBOOK, **form)
+    _upload(client, course, "solver.py", b"KERNEL = 3\n", **form)
+
+    def indexed() -> int:
+        return client.get("/api/dashboard").json()["indexed_chunk_count"]
+
+    before = indexed()
+    assert len(_documents(client, course)) == 4  # the lecture, the brief and two files
+
+    response = client.delete(f"/api/folders/{folder['id']}")
+    assert response.status_code == 200, response.text
+    assert response.json() == []
+    # Only the lecture is left: nothing of the assignment is still counted or searched.
+    assert [d["id"] for d in _documents(client, course)] == [indexed_document["document"]["id"]]
+    assert client.get(f"/api/courses/{course['id']}/assignments").json() == []
+    # The count under the sidebar: what a question would be answered from.
+    assert indexed() < before
+    courses = {c["id"]: c for c in client.get("/api/courses").json()}
+    assert courses[course["id"]]["document_count"] == 1
+
+
+def test_the_brief_can_be_kept_when_its_folder_is_deleted(
+    client: TestClient, course: dict, sample_pdf_bytes: bytes
+):
+    folder = _folder(client, course)
+    brief = _brief(client, course, sample_pdf_bytes)
+    client.patch(f"/api/documents/{brief['id']}", json={"folder_id": folder["id"]})
+    _upload(
+        client, course, "solver.py", b"KERNEL = 3\n", kind="assignment_file", folder_id=folder["id"]
+    )
+
+    client.delete(f"/api/folders/{folder['id']}", params={"keep_briefs": True})
+    (kept,) = _documents(client, course)
+    assert kept["id"] == brief["id"] and kept["folder_id"] is None
+    assert [
+        a["document"]["id"] for a in client.get(f"/api/courses/{course['id']}/assignments").json()
+    ] == [brief["id"]]
+
+
+def test_a_folder_of_lectures_still_only_groups_them(
+    client: TestClient, course: dict, indexed_document: dict
+):
+    created = client.post(
+        f"/api/courses/{course['id']}/folders", json={"name": "Week 1", "section": "course"}
+    ).json()
+    lecture = indexed_document["document"]["id"]
+    client.patch(f"/api/documents/{lecture}", json={"folder_id": created[0]["id"]})
+    client.delete(f"/api/folders/{created[0]['id']}")
+    # A lecture is listed in the course with or without a folder, so it stays.
+    (kept,) = _documents(client, course)
+    assert kept["id"] == lecture and kept["folder_id"] is None
+
+
+def test_files_left_behind_by_an_older_delete_can_be_cleared(
+    client: TestClient, course: dict, indexed_document: dict, sample_pdf_bytes: bytes
+):
+    brief = _brief(client, course, sample_pdf_bytes)
+    # As an earlier version left them: an assignment's files in no folder at all.
+    _upload(client, course, "starter.ipynb", NOTEBOOK, kind="assignment_file")
+    _upload(client, course, "solver.py", b"KERNEL = 3\n", kind="assignment_file")
+    # One that is properly filed is not one of them.
+    folder = _folder(client, course)
+    _upload(
+        client, course, "kept.py", b"KEEP = 1\n", kind="assignment_file", folder_id=folder["id"]
+    )
+
+    cleared = client.delete(f"/api/courses/{course['id']}/assignment-files/unfiled")
+    assert cleared.status_code == 200 and cleared.json() == {"removed": 2}
+    left = {d["original_filename"]: d["kind"] for d in _documents(client, course)}
+    assert set(left) == {"sample-lecture-cnn.pdf", "coursework-1.pdf", "kept.py"}
+    assert brief["id"] in {d["id"] for d in _documents(client, course)}
+    assert client.delete(f"/api/courses/{course['id']}/assignment-files/unfiled").json() == {
+        "removed": 0
+    }
+
+
+def test_a_folder_linked_into_a_deleted_assignment_is_no_longer_followed(
+    client: TestClient, course: dict, tmp_path: Path, sample_pdf_bytes: bytes
+):
+    folder = _folder(client, course)
+    root = tmp_path / "CW2"
+    root.mkdir()
+    (root / "spec.pdf").write_bytes(sample_pdf_bytes)
+    link = client.post(
+        "/api/local-folders",
+        json={
+            "course_id": course["id"],
+            "path": str(root),
+            "wait": True,
+            "kind": "assignment_file",
+            "folder_id": folder["id"],
+        },
+    ).json()
+    assert link["scan"]["counts"] == {"indexed": 1}
+
+    client.delete(f"/api/folders/{folder['id']}")
+    assert _documents(client, course) == []
+    assert client.get("/api/local-folders").json()["links"] == []
+    # The student's own file is where it was.
+    assert (root / "spec.pdf").exists()

@@ -1433,6 +1433,11 @@ export function useFolderActions(courseId: string) {
     queryClient.setQueryData(keys.folders(courseId), folders);
     void queryClient.invalidateQueries({ queryKey: ['documents'] });
     void queryClient.invalidateQueries({ queryKey: keys.assignments(courseId) });
+    // Deleting an assignment's folder deletes its files: every count changes.
+    void queryClient.invalidateQueries({ queryKey: keys.courses });
+    void queryClient.invalidateQueries({ queryKey: keys.dashboard });
+    void queryClient.invalidateQueries({ queryKey: keys.health });
+    void queryClient.invalidateQueries({ queryKey: keys.localFolders });
   };
   const create = useMutation<
     CourseFolder[],
@@ -1450,7 +1455,17 @@ export function useFolderActions(courseId: string) {
     mutationFn: (id) => client.deleteFolder(id),
     onSuccess: settle,
   });
-  return { create, rename, remove };
+  /** An assignment's folder: its files go with it, and its briefs unless kept. */
+  const removeWithFiles = useMutation<CourseFolder[], Error, { id: string; keepBriefs: boolean }>({
+    mutationFn: ({ id, keepBriefs }) => client.deleteFolder(id, { keepBriefs }),
+    onSuccess: settle,
+  });
+  /** Files of an assignment whose folder is gone. */
+  const clearUnfiled = useMutation<{ removed: number }, Error, void>({
+    mutationFn: () => client.deleteUnfiledAssignmentFiles(courseId),
+    onSuccess: () => void queryClient.invalidateQueries(),
+  });
+  return { create, rename, remove, removeWithFiles, clearUnfiled };
 }
 
 export function useSetDocumentFolder(courseId: string) {

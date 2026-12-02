@@ -29,12 +29,12 @@ Nothing in the suite needs the network, a model download, or a running server.
 
 | Suite | Tests | Status |
 | --- | --- | --- |
-| Backend (`services/api/tests`) | 604 | ✅ all passing (588 + 16 PostgreSQL integration) |
+| Backend (`services/api/tests`) | 609 | ✅ all passing (593 + 16 PostgreSQL integration) |
 | Frontend (`tests/frontend`) | 241 | ✅ all passing |
 | ESLint | — | ✅ clean |
 | TypeScript | — | ✅ clean |
 | Ruff lint + format | — | ✅ clean |
-| Playwright end-to-end | 17 | ✅ the MVP loop, the PPTX → map → coach loop, folder upload + Drive setup, the slide view, the **+ menu on a question** (files, a folder, commands, sending), and **every main screen checked for overflow at seven window widths**, in a real browser Also **an assignment's files**: added one at a time and as a whole folder, a folder filled before its brief is chosen, and a writing sample kept and removed |
+| Playwright end-to-end | 18 | ✅ the MVP loop, the PPTX → map → coach loop, folder upload + Drive setup, the slide view, the **+ menu on a question** (files, a folder, commands, sending), and **every main screen checked for overflow at seven window widths**, in a real browser Also **an assignment's files**: added one at a time and as a whole folder, a folder filled before its brief is chosen, and a writing sample kept and removed |
 
 ---
 
@@ -269,6 +269,20 @@ spelled per database. Three tests hold it: the spelling itself, every scalar
 default in the schema compiled for PostgreSQL without needing one, and, in
 the PostgreSQL integration file, columns dropped from real tables and added
 back. **Run `npm run api:test:pg` before a release that adds a column.**
+
+### Files left in a course after their folder was deleted
+
+An assignment's files were shown only inside its folder, and deleting a
+folder was written for lectures: it unfiled what was in it and left it in
+the course. So a deleted assignment left 170 documents behind, counted on
+the course card and found by every search, and listed on no screen.
+`test_assignment_files.py` now holds that deleting an assignment's folder
+deletes its files and its brief (or keeps the brief when asked), that a
+folder of lectures still only groups them, that files already left behind
+can be cleared, and that a folder on disk linked into the deleted folder is
+no longer followed while the student's own files are untouched. The
+end-to-end test checks the dialog names what will go and that the course
+counts nothing afterwards.
 
 ### Half a table kept as the explanation
 

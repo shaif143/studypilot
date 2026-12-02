@@ -134,3 +134,55 @@ test("a sample of the student's writing is kept, and can be removed", async ({ p
   await expect(kept).toBeHidden();
   await expect(page.getByText(/Add a sample under “Your writing style”/)).toBeVisible();
 });
+
+test('deleting an assignment folder deletes what is in it, after asking', async ({ page }) => {
+  const course = await (
+    await page.request.post('/api/courses', { data: { title: 'Deleting course', code: 'DEL1' } })
+  ).json();
+  const [folder] = await (
+    await page.request.post(`/api/courses/${course.id}/folders`, {
+      data: { name: 'Coursework 9', section: 'assignments' },
+    })
+  ).json();
+  const upload = (name: string, body: string, kind: string, folderId = folder.id) =>
+    page.request.post(`/api/courses/${course.id}/documents`, {
+      multipart: {
+        file: { name, mimeType: 'text/plain', buffer: Buffer.from(body) },
+        kind,
+        folder_id: folderId,
+      },
+    });
+  await upload('brief.md', '# Coursework 9\n\nTask 1. Explain padding.\n', 'assignment');
+  await upload('notes.py', 'PADDING = 1\n', 'assignment_file');
+  await upload('data.csv', 'k,width\n3,7\n', 'assignment_file');
+  // Left by an earlier version: an assignment's file in no folder, on no screen.
+  await upload('stray.py', 'STRAY = True\n', 'assignment_file', '');
+
+  await page.goto(`/courses/${course.id}/assignments`);
+  // What was left behind is said, and can be removed.
+  await expect(
+    page.getByText(/1 file is left in this course from an assignment folder/),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Delete it', exact: true }).click();
+  await expect(page.getByText(/left in this course from an assignment folder/)).toBeHidden();
+
+  // Deleting the folder is asked about, with what will go.
+  await page.getByRole('button', { name: 'Delete the folder Coursework 9' }).click();
+  await expect(
+    page.getByText(/2 files of this assignment and 1 brief, with its guides and checked attempts/),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Delete folder', exact: true }).click();
+  await expect(page.getByText('No assignment briefs yet')).toBeVisible();
+
+  // Nothing of it is left in the course: not listed, not counted.
+  const left = await (await page.request.get(`/api/documents?course_id=${course.id}`)).json();
+  expect(left).toEqual([]);
+  await page.goto('/courses');
+  const card = page
+    .locator('div')
+    .filter({ hasText: /^Deleting course/ })
+    .first();
+  await expect(card).toBeVisible();
+  const courses = await (await page.request.get('/api/courses')).json();
+  expect(courses.find((item: { id: string }) => item.id === course.id).document_count).toBe(0);
+});

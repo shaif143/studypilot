@@ -11,7 +11,12 @@ import { Button, Dialog, Input, Select } from '@studypilot/ui';
 import { Folder, FolderPlus, Pencil, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
-import { describeError, useFolderActions, useFolders, useSetDocumentFolder } from '../hooks/queries';
+import {
+  describeError,
+  useFolderActions,
+  useFolders,
+  useSetDocumentFolder,
+} from '../hooks/queries';
 
 type Section = CourseFolder['section'];
 
@@ -42,7 +47,12 @@ export function NewFolderButton({
 
   return (
     <>
-      <Button variant={variant} size={size} icon={<FolderPlus size={15} />} onClick={() => setOpen(true)}>
+      <Button
+        variant={variant}
+        size={size}
+        icon={<FolderPlus size={15} />}
+        onClick={() => setOpen(true)}
+      >
         New folder
       </Button>
       <Dialog
@@ -60,7 +70,12 @@ export function NewFolderButton({
             <Button variant="ghost" onClick={close}>
               Cancel
             </Button>
-            <Button variant="primary" loading={create.isPending} disabled={!name.trim()} onClick={submit}>
+            <Button
+              variant="primary"
+              loading={create.isPending}
+              disabled={!name.trim()}
+              onClick={submit}
+            >
               Create folder
             </Button>
           </>
@@ -92,10 +107,13 @@ export function FolderHeading({
   folder,
   count,
   actions,
+  removeControl,
 }: {
   folder: CourseFolder;
   count: number;
   actions?: ReactNode;
+  /** In place of the plain delete button, where deleting needs to be asked about first. */
+  removeControl?: ReactNode;
 }) {
   const { rename, remove } = useFolderActions(folder.course_id);
   const [editing, setEditing] = useState(false);
@@ -149,16 +167,18 @@ export function FolderHeading({
       >
         <Pencil size={13} />
       </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={`Delete the folder ${folder.name}`}
-        title="Delete this folder. The files in it stay in the course."
-        loading={remove.isPending && remove.variables === folder.id}
-        onClick={() => remove.mutate(folder.id)}
-      >
-        <Trash2 size={13} />
-      </Button>
+      {removeControl ?? (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`Delete the folder ${folder.name}`}
+          title="Delete this folder. The files in it stay in the course."
+          loading={remove.isPending && remove.variables === folder.id}
+          onClick={() => remove.mutate(folder.id)}
+        >
+          <Trash2 size={13} />
+        </Button>
+      )}
     </div>
   );
 }

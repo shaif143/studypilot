@@ -603,8 +603,21 @@ export class StudyPilotClient {
     });
   renameFolder = (folderId: string, name: string) =>
     this.request<CourseFolder[]>(`/api/folders/${folderId}`, { method: 'PATCH', body: { name } });
-  deleteFolder = (folderId: string) =>
-    this.request<CourseFolder[]>(`/api/folders/${folderId}`, { method: 'DELETE' });
+  /**
+   * Delete a folder. A folder of lectures leaves them in the course; a folder
+   * of an assignment takes the assignment's files with it, and its briefs too
+   * unless `keepBriefs`.
+   */
+  deleteFolder = (folderId: string, options: { keepBriefs?: boolean } = {}) =>
+    this.request<CourseFolder[]>(`/api/folders/${folderId}`, {
+      method: 'DELETE',
+      query: options.keepBriefs ? { keep_briefs: true } : undefined,
+    });
+  /** Delete an assignment's files that are in no folder any more. */
+  deleteUnfiledAssignmentFiles = (courseId: string) =>
+    this.request<{ removed: number }>(`/api/courses/${courseId}/assignment-files/unfiled`, {
+      method: 'DELETE',
+    });
   /** File a document in a folder of its course; an empty id takes it out. */
   setDocumentFolder = (id: string, folderId: string) =>
     this.request<DocumentSummary>(`/api/documents/${id}`, {

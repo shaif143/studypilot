@@ -11476,6 +11476,101 @@
         ]
       }
     },
+    "/api/courses/{course_id}/assignment-files/unfiled": {
+      "delete": {
+        "description": "Delete an assignment's files that are in no folder any more.\n\nThey belong to an assignment by being in its folder. One whose folder is\ngone is shown on no screen, and still counts as a document of the course\nand is still found by a search. This removes them.",
+        "operationId": "delete_unfiled_assignment_files_api_courses__course_id__assignment_files_unfiled_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-studypilot-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Studypilot-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "studypilot_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Studypilot Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Delete Unfiled Assignment Files Api Courses  Course Id  Assignment Files Unfiled Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Unfiled Assignment Files",
+        "tags": [
+          "council"
+        ]
+      }
+    },
     "/api/courses/{course_id}/assignments": {
       "get": {
         "operationId": "list_assignments_api_courses__course_id__assignments_get",
@@ -14761,7 +14856,7 @@
     },
     "/api/folders/{folder_id}": {
       "delete": {
-        "description": "Remove a folder. The files in it stay in the course, unfiled.",
+        "description": "Delete a folder.\n\nA folder of lectures only groups them: the lectures stay in the course,\nwhere they are still listed. A folder of an assignment is the assignment:\nthe files that came with it exist nowhere else on the screen, so they are\ndeleted with it rather than left in the course, counted and searched but\nnever shown. Its briefs go too, with their guides, unless asked to be\nkept; a kept brief is listed outside any folder.",
         "operationId": "delete_folder_api_folders__folder_id__delete",
         "parameters": [
           {
@@ -14771,6 +14866,16 @@
             "schema": {
               "title": "Folder Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keep_briefs",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Keep Briefs",
+              "type": "boolean"
             }
           },
           {
