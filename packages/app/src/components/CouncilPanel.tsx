@@ -30,6 +30,7 @@ import {
   SectionHeading,
   Spinner,
   Tabs,
+  Textarea,
   type Tone,
 } from '@studypilot/ui';
 import {
@@ -146,6 +147,8 @@ export function CouncilPanel({ courseId, brief }: { courseId: string; brief: Doc
   }, [candidates, chosen, guide, solution]);
 
   const [view, setView] = useState<Kind | null>(null);
+  // What the student wants, in their own words: sent with whichever step is started.
+  const [wanted, setWanted] = useState('');
   const shown: Kind = view ?? (solution ? 'solution' : 'guide');
   const current = shown === 'solution' ? solution : guide;
 
@@ -156,6 +159,7 @@ export function CouncilPanel({ courseId, brief }: { courseId: string; brief: Doc
       allow_cloud: allowCloud,
       reference_document_ids: [...selection],
       members: ready.map((seat) => seat.key),
+      instructions: wanted.trim(),
     });
   };
 
@@ -216,6 +220,22 @@ export function CouncilPanel({ courseId, brief }: { courseId: string; brief: Doc
           </span>
         </li>
       </ul>
+
+      <label className="mt-4 block">
+        <span className="mb-1.5 block text-[0.8125rem] font-medium text-[var(--text-primary)]">
+          What do you want? <span className="font-normal text-[var(--text-muted)]">Optional</span>
+        </span>
+        <Textarea
+          rows={2}
+          value={wanted}
+          maxLength={4000}
+          disabled={busy}
+          aria-label="What you want from the models"
+          placeholder="Say it in your own words: what to focus on, the length, the format, anything the brief leaves open…"
+          onChange={(event) => setWanted(event.target.value)}
+          className="bg-[var(--surface-raised)]"
+        />
+      </label>
 
       <div className="mt-4 grid grid-cols-1 gap-2 @2xl:grid-cols-2">
         <StepButton

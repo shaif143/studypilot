@@ -186,3 +186,86 @@ test('deleting an assignment folder deletes what is in it, after asking', async 
   const courses = await (await page.request.get('/api/courses')).json();
   expect(courses.find((item: { id: string }) => item.id === course.id).document_count).toBe(0);
 });
+
+test('a folder is linked without reading it, and has a place to say what is wanted', async ({
+  page,
+}) => {
+  const course = await (
+    await page.request.post('/api/courses', { data: { title: 'Folder chat course', code: 'FCH1' } })
+  ).json();
+  // A folder as a student has one: a brief, some code, and a data set nobody needs opened.
+  const folder = test.info().outputPath('Coursework 7');
+  mkdirSync(resolve(folder, 'recordings'), { recursive: true });
+  writeFileSync(resolve(folder, 'brief.md'), '# Coursework 7\n\nTask 1. Explain padding.\n');
+  writeFileSync(resolve(folder, 'solver.py'), 'KERNEL = 3\n');
+  for (let index = 0; index < 150; index += 1) {
+    writeFileSync(resolve(folder, 'recordings', `clip${index}.wav`), 'RIFF');
+  }
+
+  const started = Date.now();
+  const linked = await page.request.post('/api/workspaces', {
+    data: { course_id: course.id, path: folder },
+  });
+  expect(linked.status()).toBe(201);
+  // At once: a link is a path. Nothing in the folder became a document of the course.
+  expect(Date.now() - started).toBeLessThan(3000);
+  expect((await linked.json()).file_count).toBe(152);
+  expect(await (await page.request.get(`/api/documents?course_id=${course.id}`)).json()).toEqual(
+    [],
+  );
+
+  await page.goto(`/courses/${course.id}/assignments`);
+  const list = page.getByRole('list', { name: 'Linked folders' });
+  await expect(list.getByRole('listitem')).toHaveText([/Coursework 7\s*152 files/]);
+  await list.getByRole('button', { name: /Coursework 7/ }).click();
+
+  // The folder, what is in it, and the box to say what is wanted.
+  await expect(page.getByRole('heading', { name: 'Coursework 7', exact: true })).toBeVisible();
+  await expect(page.getByText(/152 files, .*150 \.wav/).first()).toBeVisible();
+  await expect(page.getByText(/nothing was copied or indexed/)).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'What should be done in “Coursework 7”?' }),
+  ).toBeVisible();
+  // No Claude key in this run, so it says what is missing instead of offering a dead box.
+  await expect(page.getByText('Claude is not set up yet')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Unlink' }).click();
+  await expect(list).toBeHidden();
+  // Only the link went.
+  expect(await (await page.request.get('/api/workspaces')).json()).toMatchObject({
+    workspaces: [],
+  });
+});
+
+test('a very large selection is held until it is asked for', async ({ page }) => {
+  const course = await (
+    await page.request.post('/api/courses', { data: { title: 'Big folder course', code: 'BIG1' } })
+  ).json();
+  await page.request.post(`/api/courses/${course.id}/documents`, {
+    multipart: {
+      file: {
+        name: 'brief.md',
+        mimeType: 'text/markdown',
+        buffer: Buffer.from('# Brief\n\nDo it.\n'),
+      },
+      kind: 'assignment',
+    },
+  });
+  const folder = test.info().outputPath('dataset');
+  mkdirSync(folder, { recursive: true });
+  for (let index = 0; index < 90; index += 1) {
+    writeFileSync(resolve(folder, `row${index}.txt`), `row ${index}\n`);
+  }
+  await page.goto(`/courses/${course.id}/assignments`);
+  await page.locator('input[aria-label="Folder for this assignment"]').setInputFiles(folder);
+  // Ninety files are not read one by one without being asked for.
+  await expect(
+    page.getByText(/That is 90 files\. Adding them reads and indexes every one/),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByText(/That is 90 files/)).toBeHidden();
+  await expect(page.getByText('No files yet.')).toBeVisible();
+  expect(
+    (await (await page.request.get(`/api/documents?course_id=${course.id}`)).json()).length,
+  ).toBe(1);
+});

@@ -91,7 +91,13 @@ export function ChatView({
   status,
   setup,
   onCreated,
+  workspaceId = null,
+  opening,
 }: {
+  /** The linked folder a new chat works in, when it is started from one. */
+  workspaceId?: string | null;
+  /** What the empty chat says in place of the usual greeting, and things to ask for. */
+  opening?: { title: string; hint: string; placeholder: string; suggestions: string[] };
   routeThreadId: string | null;
   /** The project a new chat is started in, when it is started from one. */
   projectId: string | null;
@@ -151,7 +157,7 @@ export function ChatView({
     if (threadId) return threadId;
     // Two files dropped at once must not make two conversations.
     creatingRef.current ??= client
-      .createAssistantThread({ project_id: projectId, model })
+      .createAssistantThread({ project_id: projectId, workspace_id: workspaceId, model })
       .then((created: AssistantThread) => {
         queryClient.setQueryData(keys.assistantThread(created.id), created);
         setThreadId(created.id);
@@ -162,7 +168,7 @@ export function ChatView({
         creatingRef.current = null;
       });
     return creatingRef.current;
-  }, [client, model, onCreated, projectId, queryClient, threadId]);
+  }, [client, model, onCreated, projectId, queryClient, threadId, workspaceId]);
 
   // --- attachments -----------------------------------------------------
   const addFiles = useCallback(
@@ -228,7 +234,8 @@ export function ChatView({
   // --- sending ---------------------------------------------------------
   const uploading = files.some((entry) => entry.state === 'uploading');
   const ready = files.filter((entry) => entry.state === 'ready' && entry.remote);
-  const canSend = status.ready && !sending && !uploading && (text.trim() !== '' || ready.length > 0);
+  const canSend =
+    status.ready && !sending && !uploading && (text.trim() !== '' || ready.length > 0);
 
   const send = async () => {
     if (!canSend) return;
@@ -378,7 +385,9 @@ export function ChatView({
               title={entry.error ?? entry.name}
             >
               {entry.state === 'uploading' ? <Spinner size={11} /> : <FileText size={12} />}
-              <span className="truncate">{entry.state === 'failed' ? entry.error : entry.name}</span>
+              <span className="truncate">
+                {entry.state === 'failed' ? entry.error : entry.name}
+              </span>
               <button
                 type="button"
                 onClick={() => removeFile(entry)}
@@ -424,7 +433,9 @@ export function ChatView({
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         rows={1}
-        placeholder={empty ? 'How can Claude help you today?' : 'Reply to Claude'}
+        placeholder={
+          empty ? (opening?.placeholder ?? 'How can Claude help you today?') : 'Reply to Claude'
+        }
         aria-label="Message"
         className="block w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[0.9375rem] leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
       />
@@ -540,16 +551,38 @@ export function ChatView({
             ) : (
               <>
                 <h1 className="text-center font-[family-name:var(--font-serif)] text-[1.75rem] text-[var(--text-primary)]">
-                  {project.data ? project.data.name : 'What are we working on?'}
+                  {opening?.title ?? (project.data ? project.data.name : 'What are we working on?')}
                 </h1>
                 <p className="mb-6 mt-1.5 text-center text-[0.8125rem] text-[var(--text-secondary)]">
-                  {project.data
-                    ? 'A new chat in this project. It follows the project’s instructions and can see its files.'
-                    : 'Ask anything, attach files or photos, or have your courses tidied up.'}
+                  {opening?.hint ??
+                    (project.data
+                      ? 'A new chat in this project. It follows the project’s instructions and can see its files.'
+                      : 'Ask anything, attach files or photos, or have your courses tidied up.')}
                 </p>
               </>
             )}
             {composer}
+            {opening && opening.suggestions.length > 0 && status.ready ? (
+              <ul
+                aria-label="Things to ask for"
+                className="mt-3 flex list-none flex-wrap justify-center gap-1.5 !pl-0"
+              >
+                {opening.suggestions.map((suggestion) => (
+                  <li key={suggestion}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setText(suggestion);
+                        inputRef.current?.focus();
+                      }}
+                      className="rounded-full border border-[var(--border-subtle)] px-3 py-1 text-left text-[0.75rem] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      {suggestion}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {afterword.error ? <Afterword notices={[]} error={afterword.error} /> : null}
           </div>
         </div>

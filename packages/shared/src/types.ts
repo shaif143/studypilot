@@ -1128,6 +1128,8 @@ export interface CouncilRun {
   phase_detail: string;
   members: Array<{ key: string; name: string; model: string; local: boolean }>;
   reference_document_ids: string[];
+  /** What the student asked for, if they said anything. */
+  instructions?: string | null;
   citations: Citation[];
   events: CouncilEvent[];
   result_markdown: string;
@@ -1149,6 +1151,8 @@ export interface CouncilStartRequest {
   /** The files to use as references. Empty means every lecture in the course. */
   reference_document_ids?: string[];
   members?: Array<CouncilSeat['key']>;
+  /** What the student wants, in their own words. */
+  instructions?: string;
 }
 
 // --- the Claude chat ---------------------------------------------------------
@@ -1218,9 +1222,37 @@ export interface AssistantThreadSummary {
   title: string;
   model: string;
   project_id: string | null;
+  /** The linked folder it works in, if it is a conversation about one. */
+  workspace_id?: string | null;
   created_at: string;
   updated_at: string;
   running: boolean;
+}
+
+/** A folder on this Mac that Claude works in where it is. Nothing in it is indexed. */
+export interface Workspace {
+  id: string;
+  course_id: string;
+  folder_id: string | null;
+  path: string;
+  name: string;
+  /** False when the folder has been moved, renamed or its drive is not connected. */
+  exists: boolean;
+  file_count: number;
+  total_bytes: number;
+  /** Suffix to how many, the commonest first. */
+  kinds: Record<string, number>;
+  /** True when counting stopped early: there are at least this many. */
+  truncated: boolean;
+  /** Where the files Claude writes go, inside the folder. */
+  output_folder: string;
+  threads: AssistantThreadSummary[];
+}
+
+export interface Workspaces {
+  /** False on the website, which cannot read a folder on your computer. */
+  available: boolean;
+  workspaces: Workspace[];
 }
 
 export interface AssistantThread extends AssistantThreadSummary {

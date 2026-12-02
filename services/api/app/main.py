@@ -39,6 +39,7 @@ from app.api import (
     routes_privacy,
     routes_settings,
     routes_tutor,
+    routes_workspaces,
 )
 from app.config import Settings, get_settings
 from app.logging_config import configure_logging
@@ -169,6 +170,7 @@ def create_app(
     app.include_router(routes_council.router)
     app.include_router(routes_assistant.public_router)
     app.include_router(routes_assistant.router)
+    app.include_router(routes_workspaces.router)
     app.include_router(routes_tutor.router)
     app.include_router(routes_assignments.router)
     app.include_router(routes_assessment.router)

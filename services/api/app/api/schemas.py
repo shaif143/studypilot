@@ -1158,6 +1158,8 @@ class CouncilRunOut(BaseModel):
     phase_detail: str = ""
     members: list[dict[str, Any]] = Field(default_factory=list)
     reference_document_ids: list[str] = Field(default_factory=list)
+    #: What the student asked for, if they said anything.
+    instructions: str | None = None
     citations: list[dict[str, Any]] = Field(default_factory=list)
     events: list[dict[str, Any]] = Field(default_factory=list)
     result_markdown: str = ""
@@ -1182,6 +1184,8 @@ class CouncilStartRequest(BaseModel):
     reference_document_ids: list[str] = Field(default_factory=list)
     #: Seat only these models; empty seats every one that is ready.
     members: list[Literal["anthropic", "openai", "gemini", "ollama"]] = Field(default_factory=list)
+    #: What the student wants, in their own words: a focus, a constraint, a format.
+    instructions: str = Field(default="", max_length=4000)
 
 
 # --- the Claude chat ---------------------------------------------------------
@@ -1237,6 +1241,8 @@ class AssistantThreadSummaryOut(BaseModel):
     title: str
     model: str
     project_id: str | None = None
+    #: The linked folder it works in, if it is a conversation about one.
+    workspace_id: str | None = None
     created_at: datetime
     updated_at: datetime
     #: A reply is being written for it right now.
@@ -1268,7 +1274,44 @@ class AssistantThreadOut(AssistantThreadSummaryOut):
 
 class AssistantThreadCreate(BaseModel):
     project_id: str | None = None
+    #: Start the conversation in a linked folder, with the tools to work in it.
+    workspace_id: str | None = None
     model: str = ""
+
+
+class WorkspaceIn(BaseModel):
+    course_id: str
+    path: str = Field(min_length=1, max_length=1024)
+    #: The assignment folder of the course it belongs to, if any.
+    folder_id: str = ""
+
+
+class WorkspaceOut(BaseModel):
+    """A folder on this machine that Claude works in where it is."""
+
+    id: str
+    course_id: str
+    folder_id: str | None = None
+    path: str
+    name: str
+    #: False when the folder has been moved, renamed or its drive is not connected.
+    exists: bool = True
+    file_count: int = 0
+    total_bytes: int = 0
+    #: Suffix -> how many, the commonest first.
+    kinds: dict[str, int] = Field(default_factory=dict)
+    #: True when counting stopped early: there are at least this many.
+    truncated: bool = False
+    #: Where the files Claude writes go, inside the folder.
+    output_folder: str = ""
+    #: Its conversations, newest first.
+    threads: list[AssistantThreadSummaryOut] = Field(default_factory=list)
+
+
+class WorkspacesOut(BaseModel):
+    #: False on a hosted deployment, which has no file system of the user's.
+    available: bool
+    workspaces: list[WorkspaceOut] = Field(default_factory=list)
 
 
 class AssistantThreadUpdate(BaseModel):

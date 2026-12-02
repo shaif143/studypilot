@@ -37,6 +37,7 @@ import {
   FileAudio,
   FileImage,
   FileText,
+  FolderSymlink,
   Lightbulb,
   MessageSquareText,
   Presentation,
@@ -56,6 +57,8 @@ import {
   useFolderAddFiles,
 } from '../components/AssignmentFiles';
 import { CouncilPanel } from '../components/CouncilPanel';
+import { FolderChat, folderSummary } from '../components/FolderChat';
+import { useApp } from '../context';
 import { FolderHeading, MoveToFolder, NewFolderButton, groupByFolder } from '../components/Folders';
 import { GroundedAnswer } from '../components/GroundedAnswer';
 import {
@@ -70,6 +73,8 @@ import {
   useFolderActions,
   useFolders,
   useSetDocumentKind,
+  useWorkspaceActions,
+  useWorkspaces,
   useSetStepApproval,
   useSettings,
   useUploadDocument,
@@ -109,7 +114,34 @@ export function AssignmentsScreen() {
   const { courseId = '' } = useParams();
   const course = useCourse(courseId);
   const assignments = useAssignments(courseId);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selectedBrief, setSelectedBrief] = useState<string | null>(null);
+  // A linked folder is worked in on the right, in place of a brief.
+  const [openFolder, setOpenFolder] = useState<string | null>(null);
+  const { platform } = useApp();
+  const workspaces = useWorkspaces(courseId);
+  const workspaceActions = useWorkspaceActions(courseId);
+  const [linkProblem, setLinkProblem] = useState('');
+  const canLink = Boolean(platform.pickFolder) && Boolean(workspaces.data?.available);
+  const linked = workspaces.data?.workspaces ?? [];
+  const working = linked.find((item) => item.id === openFolder) ?? null;
+  const selected = selectedBrief;
+  const setSelected = (id: string) => {
+    setOpenFolder(null);
+    setSelectedBrief(id);
+  };
+  /** Link a folder where it is, and open the chat that works in it. Nothing is read. */
+  const linkFolder = async (folderId?: string) => {
+    if (!platform.pickFolder) return;
+    setLinkProblem('');
+    try {
+      const path = await platform.pickFolder();
+      if (!path) return;
+      const made = await workspaceActions.link.mutateAsync({ path, folderId });
+      setOpenFolder(made.id);
+    } catch (error) {
+      setLinkProblem(describeError(error));
+    }
+  };
   const folders = useFolders(courseId);
   const documents = useDocuments(courseId);
   const filed = groupByFolder(
@@ -164,6 +196,61 @@ export function AssignmentsScreen() {
         {/* minmax(0, …): a wide code block in an answer scrolls in its own box, not the page. */}
         <div className="grid grid-cols-1 gap-4 @5xl:grid-cols-[280px_minmax(0,1fr)]">
           <div className="min-w-0 space-y-3">
+            {workspaces.data?.available && (canLink || linked.length > 0) ? (
+              <Card>
+                <SectionHeading
+                  title="Work in a folder"
+                  description="Link the assignment's folder on this Mac and say what you want. It is instant: nothing is copied or indexed, and Claude opens the files it needs."
+                />
+                {canLink ? (
+                  <Button
+                    variant="primary"
+                    className="mt-3 w-full"
+                    icon={<FolderSymlink size={15} />}
+                    loading={workspaceActions.link.isPending}
+                    onClick={() => void linkFolder()}
+                  >
+                    Link a folder on this Mac
+                  </Button>
+                ) : null}
+                {linkProblem ? (
+                  <Callout tone="danger" className="mt-3" icon={<AlertTriangle size={14} />}>
+                    {linkProblem}
+                  </Callout>
+                ) : null}
+                {linked.length > 0 ? (
+                  <ul aria-label="Linked folders" className="mt-3 space-y-1">
+                    {linked.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => setOpenFolder(item.id)}
+                          className={[
+                            'flex w-full items-start gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left',
+                            working?.id === item.id
+                              ? 'bg-[var(--surface-raised)]'
+                              : 'hover:bg-[var(--surface-raised)]',
+                          ].join(' ')}
+                        >
+                          <FolderSymlink
+                            size={14}
+                            className="mt-0.5 shrink-0 text-[var(--text-accent)]"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[0.8125rem] font-medium text-[var(--text-primary)]">
+                              {item.name}
+                            </span>
+                            <span className="block truncate text-[0.6875rem] text-[var(--text-muted)]">
+                              {folderSummary(item)}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </Card>
+            ) : null}
             <UploadBrief courseId={courseId} onUploaded={(id) => setSelected(id)} />
             <LeftBehind courseId={courseId} count={leftBehind} />
             {assignments.isPending ? (
@@ -178,8 +265,9 @@ export function AssignmentsScreen() {
                     folder={folder}
                     briefs={items}
                     files={filesInFolder(documents.data, folder.id)}
-                    currentId={current?.document.id}
+                    currentId={working ? undefined : current?.document.id}
                     onSelect={setSelected}
+                    canLink={canLink}
                   />
                 ))}
                 {filed.loose.length > 0 ? (
@@ -191,7 +279,7 @@ export function AssignmentsScreen() {
                     ) : null}
                     <BriefList
                       items={filed.loose}
-                      currentId={current?.document.id}
+                      currentId={working ? undefined : current?.document.id}
                       onSelect={setSelected}
                     />
                   </div>
@@ -202,7 +290,14 @@ export function AssignmentsScreen() {
           </div>
 
           <div className="min-w-0">
-            {assignments.isPending ? (
+            {working ? (
+              <FolderChat
+                key={working.id}
+                courseId={courseId}
+                workspace={working}
+                onUnlinked={() => setOpenFolder(null)}
+              />
+            ) : assignments.isPending ? (
               <Skeleton className="h-64" />
             ) : !current ? (
               <EmptyState
@@ -215,6 +310,7 @@ export function AssignmentsScreen() {
                 key={current.document.id}
                 courseId={courseId}
                 assignment={current}
+                onOpenFolder={setOpenFolder}
               />
             )}
           </div>
@@ -236,6 +332,7 @@ function FolderGroup({
   files,
   currentId,
   onSelect,
+  canLink,
 }: {
   courseId: string;
   folder: CourseFolder;
@@ -243,8 +340,9 @@ function FolderGroup({
   files: DocumentSummary[];
   currentId: string | undefined;
   onSelect: (id: string) => void;
+  canLink: boolean;
 }) {
-  const adding = useFolderAddFiles(courseId, folder);
+  const adding = useFolderAddFiles(courseId, folder, canLink);
   const makeBrief = useSetDocumentKind();
   const readable = files.filter((file) => file.status === 'indexed' || file.status === 'partial');
 
@@ -567,7 +665,15 @@ function UploadBrief({
 }
 
 // --- detail ------------------------------------------------------------------
-function AssignmentDetail({ courseId, assignment }: { courseId: string; assignment: Assignment }) {
+function AssignmentDetail({
+  courseId,
+  assignment,
+  onOpenFolder,
+}: {
+  courseId: string;
+  assignment: Assignment;
+  onOpenFolder: (workspaceId: string) => void;
+}) {
   const settings = useSettings();
   const draft = useDraftAssignmentPlan(courseId);
   const plan = assignment.plan;
@@ -634,7 +740,11 @@ function AssignmentDetail({ courseId, assignment }: { courseId: string; assignme
         </div>
       </Card>
 
-      <AssignmentFiles courseId={courseId} brief={assignment.document} />
+      <AssignmentFiles
+        courseId={courseId}
+        brief={assignment.document}
+        onOpenFolder={onOpenFolder}
+      />
 
       {readable ? <CouncilPanel courseId={courseId} brief={assignment.document} /> : null}
 

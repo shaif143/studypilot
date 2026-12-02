@@ -65,6 +65,8 @@ import type {
   Topic,
   TranscriptStatus,
   UserSettings,
+  Workspace,
+  Workspaces,
   WritingSamples,
 } from '@studypilot/shared';
 
@@ -574,6 +576,15 @@ export class StudyPilotClient {
     this.request<TranscriptStatus>(`/api/documents/${documentId}/transcript`, {
       method: 'DELETE',
     });
+  // --- folders on this Mac that Claude works in ----------------------------
+  workspaces = (courseId?: string) =>
+    this.request<Workspaces>('/api/workspaces', { query: { course_id: courseId } });
+  /** Link a folder. Returns at once: nothing in it is read. */
+  linkWorkspace = (body: { course_id: string; path: string; folder_id?: string }) =>
+    this.request<Workspace>('/api/workspaces', { method: 'POST', body });
+  unlinkWorkspace = (id: string) =>
+    this.request<Workspaces>(`/api/workspaces/${id}`, { method: 'DELETE' });
+
   // --- the student's own writing ------------------------------------------
   writingSamples = () => this.request<WritingSamples>('/api/writing-samples');
   addWritingSample = (file: File) => {
@@ -720,8 +731,11 @@ export class StudyPilotClient {
     });
   assistantThread = (threadId: string) =>
     this.request<AssistantThread>(`/api/assistant/threads/${threadId}`);
-  createAssistantThread = (body: { project_id?: string | null; model?: string }) =>
-    this.request<AssistantThread>('/api/assistant/threads', { method: 'POST', body });
+  createAssistantThread = (body: {
+    project_id?: string | null;
+    workspace_id?: string | null;
+    model?: string;
+  }) => this.request<AssistantThread>('/api/assistant/threads', { method: 'POST', body });
   updateAssistantThread = (threadId: string, body: { title?: string; project_id?: string }) =>
     this.request<AssistantThread>(`/api/assistant/threads/${threadId}`, {
       method: 'PATCH',

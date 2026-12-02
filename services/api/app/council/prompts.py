@@ -232,6 +232,7 @@ def task_block(
     budget: int,
     files: list[dict[str, str]] | None = None,
     style: str = "",
+    request: str = "",
 ) -> str:
     """What every stage starts from: the brief, its files, the references and the guide."""
     brief_room = min(len(brief_text), max(3000, budget // 4))
@@ -241,6 +242,14 @@ def task_block(
         f"\nThe assignment brief:\n<<<\n{brief_text[:brief_room]}\n>>>",
     ]
     used = brief_room
+    if request:
+        # The student's own words about their own assignment: these are followed,
+        # within what the brief requires.
+        parts.append(
+            "\nWhat the student asked for, in their own words. Do this, as far as the "
+            f"brief allows:\n<<<\n{request[:4000]}\n>>>"
+        )
+        used += min(len(request), 4000)
     if files:
         files_room = min(sum(len(item.get("text", "")) for item in files), budget * 35 // 100)
         parts.append(

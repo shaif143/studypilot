@@ -265,8 +265,15 @@ def create_thread(
     project_id = None
     if payload.project_id:
         project_id = repo.project(user.id, payload.project_id).id
+    workspace_id = None
+    if payload.workspace_id:
+        from app.storage.repositories import WorkspaceRepository
+
+        workspace_id = WorkspaceRepository(repo.session).get(user.id, payload.workspace_id).id
     model = payload.model if payload.model in service.MODEL_IDS else service.DEFAULT_MODEL
-    thread = repo.create_thread(user.id, model=model, project_id=project_id)
+    thread = repo.create_thread(
+        user.id, model=model, project_id=project_id, workspace_id=workspace_id
+    )
     return _thread_out(user.id, thread.id, repo)
 
 

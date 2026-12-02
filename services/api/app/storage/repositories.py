@@ -52,6 +52,7 @@ from app.storage.models import (
     Topic,
     User,
     UserSettings,
+    Workspace,
     WritingSample,
 )
 
@@ -1050,6 +1051,49 @@ class SlideGuideRepository:
         return row
 
 
+class WorkspaceRepository:
+    """Folders on this machine that are linked to be worked in."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def list(self, user_id: str, course_id: str | None = None) -> list[Workspace]:
+        query = select(Workspace).where(Workspace.user_id == user_id)
+        if course_id:
+            query = query.where(Workspace.course_id == course_id)
+        return list(self.session.scalars(query.order_by(Workspace.created_at)))
+
+    def get(self, user_id: str, workspace_id: str) -> Workspace:
+        row = self.session.scalar(
+            select(Workspace).where(Workspace.user_id == user_id, Workspace.id == workspace_id)
+        )
+        if row is None:
+            raise NotFoundError("linked folder")
+        return row
+
+    def link(
+        self, user_id: str, course_id: str, *, path: str, name: str, folder_id: str | None
+    ) -> Workspace:
+        row = self.session.scalar(
+            select(Workspace).where(
+                Workspace.user_id == user_id,
+                Workspace.course_id == course_id,
+                Workspace.path == path,
+            )
+        )
+        if row is None:
+            row = Workspace(user_id=user_id, course_id=course_id, path=path)
+            self.session.add(row)
+        row.name = name[:200]
+        row.folder_id = folder_id
+        self.session.flush()
+        return row
+
+    def unlink(self, user_id: str, workspace_id: str) -> None:
+        self.session.delete(self.get(user_id, workspace_id))
+        self.session.flush()
+
+
 class WritingSampleRepository:
     """The student's own writing, kept as examples of their style."""
 
@@ -1429,6 +1473,7 @@ class AssistantRepository:
         user_id: str,
         *,
         project_id: str | None = None,
+        workspace_id: str | None = None,
         limit: int = 200,
         include_empty: bool = False,
         with_messages: bool = False,
@@ -1439,6 +1484,12 @@ class AssistantRepository:
         for, and one that was opened but never written in is left out.
         """
         query = select(AssistantThread).where(AssistantThread.user_id == user_id)
+        # A conversation in a linked folder belongs to that folder's page, not
+        # to the general list of chats.
+        if workspace_id is not None:
+            query = query.where(AssistantThread.workspace_id == workspace_id)
+        else:
+            query = query.where(AssistantThread.workspace_id.is_(None))
         if project_id is not None:
             query = query.where(AssistantThread.project_id == project_id)
         if not include_empty:
@@ -1456,10 +1507,20 @@ class AssistantRepository:
         return row
 
     def create_thread(
-        self, user_id: str, *, model: str = "", project_id: str | None = None
+        self,
+        user_id: str,
+        *,
+        model: str = "",
+        project_id: str | None = None,
+        workspace_id: str | None = None,
     ) -> AssistantThread:
         row = AssistantThread(
-            user_id=user_id, model=model, project_id=project_id, messages=[], usage={}
+            user_id=user_id,
+            model=model,
+            project_id=project_id,
+            workspace_id=workspace_id,
+            messages=[],
+            usage={},
         )
         self.session.add(row)
         self.session.flush()

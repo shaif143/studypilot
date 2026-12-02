@@ -108,6 +108,8 @@ class Task:
     files: list[dict[str, str]] = field(default_factory=list)
     #: Passages of the student's own writing, for the manner of the finished work.
     style: str = ""
+    #: What the student asked for, in their own words.
+    request: str = ""
 
     @property
     def instructions(self) -> str:
@@ -128,6 +130,7 @@ class Task:
             budget=member.budget,
             files=self.files,
             style=self.style if self.kind == "solution" else "",
+            request=self.request,
         )
 
 

@@ -863,6 +863,48 @@ reference list, and the task gains `STYLE_RULE`: write in this manner, take
 nothing of what it says, and where a habit would break the brief the brief
 wins. A `guide` run is not given the sample.
 
+### Working in a folder without indexing it
+
+Adding a folder to an assignment read and indexed every file in it before
+anything could be asked: 478 files, most of them recordings in a data set,
+minutes of work for something never opened. A linked folder is now a row
+with a path (`workspaces`) and nothing else. `POST /api/workspaces` returns
+at once; the count shown beside it is names and sizes from a directory walk
+with a time limit. Desktop only: a hosted deployment has no file system of
+the user's.
+
+A conversation started in one is an `AssistantThread` with `workspace_id`.
+`run_turn` then adds five tools (`assistant/folder.py`) to the chat's own and
+a section to its system prompt:
+
+- `folder_list`: a directory, or the inside of a zip, a few levels deep.
+  More than twelve files of one kind in a directory are one line.
+- `folder_read`: a file as text, by type (PDF by page, Word, PowerPoint, a
+  notebook's cells and saved outputs, HTML without its markup, text and
+  code), 40,000 characters a part. `archive.zip!/path` reads a member in
+  place. A recording gives its length; a picture cannot be seen.
+- `folder_search`: lines containing some words, across readable files.
+- `folder_unzip`: into a folder beside the archive, with the usual refusals
+  (a member path with `..`, an absolute path, a link, a size past the cap).
+- `folder_write`: a new file; a bare name goes to `StudyPilot output/`, and
+  a path ending `.docx` is written as a Word document from Markdown.
+
+Three rules are enforced in code, not asked of the model. Every path is
+resolved and must still be under the root, so `..`, an absolute path and a
+symlink leading out are all refused. An existing file is replaced only
+inside the output folder; nothing is deleted. And nothing is executed: there
+is no tool that runs code, and the prompt says to write runnable code and
+leave results to be filled in rather than state a number it did not read.
+
+The discussion between models has no tools, so when a brief's folder has a
+linked folder it is given `Folder.digest()`: the listing and the text of the
+readable documents, smallest first, read from disk as the run starts. A run
+also carries `instructions`, what the student asked for in their own words,
+put to the models as that.
+
+A selection of more than sixty files is no longer uploaded without asking:
+it is held, with the time it will take and the faster way said.
+
 ### Attachments on a question
 
 `POST /api/tutor/ask` takes `attachments`: up to ten files as name and

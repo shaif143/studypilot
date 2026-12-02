@@ -770,6 +770,26 @@ class WritingSample(Base, TimestampMixin):
     word_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class Workspace(Base, TimestampMixin):
+    """A folder on this machine that Claude works in, where it is.
+
+    Only the path is kept. Nothing in the folder is copied, indexed or read
+    until a conversation asks for it. Desktop only: a hosted deployment has
+    no file system of the user's.
+    """
+
+    __tablename__ = "workspaces"
+    __table_args__ = (Index("ix_workspaces_user", "user_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id", ondelete="CASCADE"))
+    course_id: Mapped[str] = mapped_column(String(32), ForeignKey("courses.id", ondelete="CASCADE"))
+    #: The assignment folder of the course it belongs to, if any.
+    folder_id: Mapped[str | None] = mapped_column(String(32), default=None)
+    path: Mapped[str] = mapped_column(String(1024))
+    name: Mapped[str] = mapped_column(String(200), default="")
+
+
 class LectureTranscript(Base, TimestampMixin):
     """What was said in the class a lecture's slides were shown in.
 
@@ -885,6 +905,8 @@ class CouncilRun(Base, TimestampMixin):
     #: [{"key", "name", "model", "local"}] for the models that took part.
     members: Mapped[list[Any]] = mapped_column(JSON, default=list)
     reference_document_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    #: What the student asked for in their own words, if they said anything.
+    instructions: Mapped[str | None] = mapped_column(Text, default=None)
     #: The numbered passages the models were given, as citations.
     citations: Mapped[list[Any]] = mapped_column(JSON, default=list)
     #: The discussion, in order: drafts, reviews, defences, rulings, votes.
@@ -960,6 +982,8 @@ class AssistantThread(Base, TimestampMixin):
     message_count: Mapped[int] = mapped_column(Integer, default=0)
     #: Running token counts: {"input", "output", "cache_read", "cache_write", "cost_usd"}.
     usage: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: The linked folder it works in, if it is a conversation about one.
+    workspace_id: Mapped[str | None] = mapped_column(String(32), default=None)
 
 
 class AssistantAttachment(Base, TimestampMixin):

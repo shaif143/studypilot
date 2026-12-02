@@ -17,6 +17,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from app.assistant.folder import Folder
 from app.runtime import RuntimeContext
 from app.storage.models import AssistantAttachment, Course, CourseFolder, Document, User
 from app.storage.repositories import (
@@ -206,7 +207,76 @@ TOOLS: list[dict[str, Any]] = [
     ),
 ]
 
-_SCHEMAS = {tool["name"]: tool["input_schema"] for tool in TOOLS}
+_FOLDER_PATH = {
+    "type": "string",
+    "description": (
+        "A path inside the linked folder, relative to it, with forward slashes. Empty for "
+        "the folder itself. A file inside a zip is written as archive.zip!/path/inside."
+    ),
+}
+
+#: Offered only in a conversation that works in a linked folder.
+FOLDER_TOOLS: list[dict[str, Any]] = [
+    _tool(
+        "folder_list",
+        "List what is in the linked folder, or in one of its subfolders or zip archives. "
+        "Names and sizes only; nothing is opened. Large groups of the same kind of file "
+        "are summarised in one line. Start here.",
+        {
+            "path": _FOLDER_PATH,
+            "depth": {"type": "integer", "description": "Levels to show, 1 to 6. Default 2."},
+        },
+        [],
+    ),
+    _tool(
+        "folder_read",
+        "Read a file in the linked folder as text: PDF, Word, PowerPoint, a notebook with "
+        "its saved outputs, HTML, Markdown, code, data and plain text. A long file comes "
+        "in parts. A recording gives its length, not its sound; a picture cannot be seen.",
+        {
+            "path": _FOLDER_PATH,
+            "part": {"type": "integer", "description": "Which part of a long file. Default 1."},
+        },
+        ["path"],
+    ),
+    _tool(
+        "folder_search",
+        "Find the lines that contain some words, across every readable file in the linked "
+        "folder. Use it to find where something is before reading whole files.",
+        {
+            "query": {"type": "string", "description": "The words to look for, as written."},
+            "glob": {
+                "type": "string",
+                "description": "Optional: only files matching this, such as *.py or src/*.",
+            },
+        },
+        ["query"],
+    ),
+    _tool(
+        "folder_unzip",
+        "Unpack a .zip in the linked folder into a folder of its own beside it, and list "
+        "what came out. Not needed just to read a file or two: those can be read in place.",
+        {"path": _FOLDER_PATH},
+        ["path"],
+    ),
+    _tool(
+        "folder_write",
+        "Write a new file into the linked folder: a report, code, a notebook, notes. A "
+        "bare file name goes to the folder “StudyPilot output”. A path ending in .docx is "
+        "written as a Word document from Markdown. The student's own existing files are "
+        "never replaced; write a new version under the output folder instead.",
+        {
+            "path": {
+                "type": "string",
+                "description": "The new file's name or path, such as report.docx or src/train.py.",
+            },
+            "content": {"type": "string", "description": "The whole content of the file."},
+        },
+        ["path", "content"],
+    ),
+]
+
+_SCHEMAS = {tool["name"]: tool["input_schema"] for tool in [*TOOLS, *FOLDER_TOOLS]}
 _TYPES: dict[str, type] = {"string": str, "integer": int}
 
 
@@ -258,9 +328,12 @@ class Toolbox:
         user: User,
         *,
         skills: dict[str, dict[str, Any]] | None = None,
+        folder: Folder | None = None,
     ) -> None:
         #: Installed skills by the name they are loaded under.
         self.skills = skills or {}
+        #: The folder on this machine the conversation works in, if it has one.
+        self.folder = folder
         self.context = context
         self.session = session
         self.user = user
@@ -613,3 +686,24 @@ class Toolbox:
             listed = ", ".join(sorted(files)) or "it has no further files"
             raise ValueError(f"That skill has no file {path}. Its files are: {listed}.")
         return ToolOutcome(f'Read {wanted} from the skill "{name}".\n{files[wanted]}')
+
+    # --- a linked folder ---------------------------------------------------------
+    def _the_folder(self) -> Folder:
+        if self.folder is None:
+            raise ValueError("No folder is linked to this conversation.")
+        return self.folder
+
+    def _folder_list(self, path: str = "", depth: int = 2) -> ToolOutcome:
+        return ToolOutcome(self._the_folder().tree(path, depth))
+
+    def _folder_read(self, path: str, part: int = 1) -> ToolOutcome:
+        return ToolOutcome(self._the_folder().read(path, part))
+
+    def _folder_search(self, query: str, glob: str = "") -> ToolOutcome:
+        return ToolOutcome(self._the_folder().search(query, glob))
+
+    def _folder_unzip(self, path: str) -> ToolOutcome:
+        return ToolOutcome(self._the_folder().unzip(path))
+
+    def _folder_write(self, path: str, content: str) -> ToolOutcome:
+        return ToolOutcome(self._the_folder().write(path, content))

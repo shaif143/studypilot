@@ -51,7 +51,11 @@ function withTool(
 export function applyEvent(reply: LiveReply, event: AssistantEvent): LiveReply {
   switch (event.type) {
     case 'thinking':
-      return { ...reply, thinking: true, thought: reply.thinking ? reply.thought + event.text : event.text };
+      return {
+        ...reply,
+        thinking: true,
+        thought: reply.thinking ? reply.thought + event.text : event.text,
+      };
     case 'text': {
       const last = reply.blocks[reply.blocks.length - 1];
       const blocks: AssistantBlock[] =
@@ -111,6 +115,11 @@ const TOOL_LABELS: Record<string, [doing: string, done: string]> = {
   write_note: ['Saving a note', 'Saved a note'],
   load_skill: ['Loading a skill', 'Loaded a skill'],
   read_skill_file: ['Reading a skill file', 'Read a skill file'],
+  folder_list: ['Looking in the folder', 'Looked in the folder'],
+  folder_read: ['Reading a file in the folder', 'Read a file in the folder'],
+  folder_search: ['Searching the folder', 'Searched the folder'],
+  folder_unzip: ['Unpacking an archive', 'Unpacked an archive'],
+  folder_write: ['Writing a file into the folder', 'Wrote a file into the folder'],
 };
 
 /** A connector's tool, taken apart: `mcp__server__tool`. */

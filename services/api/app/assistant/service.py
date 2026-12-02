@@ -35,12 +35,19 @@ from pathlib import Path
 from typing import Any
 
 from app.assistant import keys
-from app.assistant.tools import TOOLS, Toolbox, ToolOutcome
+from app.assistant.folder import OUTPUT_DIR, Folder
+from app.assistant.tools import FOLDER_TOOLS, TOOLS, Toolbox, ToolOutcome
 from app.config import Settings
 from app.runtime import RuntimeContext
 from app.storage.files import BlobNotFoundError, BlobStore
 from app.storage.models import AssistantAttachment, AssistantProject, AssistantThread
-from app.storage.repositories import AssistantRepository, NotFoundError, UserRepository
+from app.storage.repositories import (
+    AssistantRepository,
+    NotFoundError,
+    UserRepository,
+    WorkspaceRepository,
+    WritingSampleRepository,
+)
 
 log = logging.getLogger(__name__)
 
@@ -73,6 +80,8 @@ MAX_TOKENS = 32_000
 EFFORT = "medium"
 #: Requests in one turn before the loop gives up on a model going in circles.
 MAX_ROUNDS = 40
+#: Working through a folder is many small steps: a look, a read, a search, a write.
+MAX_FOLDER_ROUNDS = 120
 #: Declines are retried on the model Anthropic recommends, inside the same call.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -581,6 +590,61 @@ def system_for(project: AssistantProject | None, skills: dict[str, dict[str, Any
     return "\n\n".join(parts)
 
 
+FOLDER_SYSTEM = """\
+# The folder you are working in
+This conversation works inside a folder on the student's Mac: "{name}". Nothing in \
+it has been read for you. You have tools for it, and you use them the way a person \
+would sit down with a folder of coursework:
+
+- folder_list to see what is there. Do this first, before you say anything about the \
+folder, and look inside subfolders and zip archives that matter.
+- folder_read to open a file: the brief, a marking scheme, a notebook, code, data, a \
+report template. Read the brief in full before you plan anything.
+- folder_search to find where something is, instead of reading everything.
+- folder_unzip when an archive's files are needed as files.
+- folder_write to produce what was asked for: a report, code, a notebook, notes. New \
+files go in "{output}" unless the student names a place. Their own files are never \
+replaced.
+
+Open what the task needs and no more: a data set of hundreds of recordings is a line \
+in a listing, not something to read. Work through the task without asking the student \
+to paste or describe a file that you can open yourself. When the student says what \
+they want, do it: read what is needed, do the work, write the files, and then say in a \
+few sentences what you made and where it is.
+
+What you cannot do here: run code, listen to a recording, or see a picture. When a \
+task needs code to be run (training a model, producing a plot or a number from data), \
+write the complete, runnable code into the folder, say exactly how to run it, and \
+leave the result to be filled in rather than inventing one. Never state a measured \
+result you did not get from a file.
+
+The student's lectures in StudyPilot can still be searched with search_materials and \
+read with read_file, and the course's own notation and methods are the ones to use.\
+"""
+
+FOLDER_STYLE = """\
+# How the student writes
+Below is a sample of the student's own writing. When you write prose for them (a \
+report, an answer, a discussion), write it the way they write: the same register and \
+tone, sentence length and rhythm, level of vocabulary, person and tense, spelling \
+convention, and the same way of laying a report out, wherever the brief does not say \
+otherwise. Take the manner only: nothing the sample says may appear in the work, and \
+you never mention the sample. Being correct and answering the brief come first.
+
+<<<
+{sample}
+>>>\
+"""
+
+
+def folder_system(name: str, style: str) -> str:
+    """What a conversation in a linked folder is told, after the usual opening."""
+    parts = [FOLDER_SYSTEM.format(name=name, output=OUTPUT_DIR)]
+    if style:
+        parts.append(FOLDER_STYLE.format(sample=style))
+    return "\n\n".join(parts)
+
+
 def command_note(text: str, extensions: Extensions) -> str | None:
     """The instructions behind a typed "/command", or ``None`` if it is not one."""
     if not text.startswith("/"):
@@ -865,6 +929,7 @@ def describe_summary(thread: AssistantThread) -> dict[str, Any]:
         "title": thread.title or "New chat",
         "model": thread.model or DEFAULT_MODEL,
         "project_id": thread.project_id,
+        "workspace_id": thread.workspace_id,
         "created_at": thread.created_at.isoformat(),
         "updated_at": thread.updated_at.isoformat(),
         "running": is_running(thread.id),
@@ -1042,6 +1107,25 @@ def run_turn(
         extensions = extensions_for(repo, context.settings, user_id)
         system = system_for(project, extensions.skills)
         tools: list[dict[str, Any]] = list(TOOLS)
+        folder: Folder | None = None
+        if thread.workspace_id:
+            try:
+                workspace = WorkspaceRepository(session).get(user_id, thread.workspace_id)
+            except NotFoundError:
+                yield {
+                    "type": "error",
+                    "message": "The folder this conversation worked in is no longer linked.",
+                }
+                yield finish()
+                return
+            folder = Folder(workspace.path)
+            from app.learning.writing_style import style_excerpt
+
+            samples = [row.text for row in WritingSampleRepository(session).list(user_id)]
+            style = style_excerpt([text for text in samples if text], 6_000)
+            system = system + "\n\n" + folder_system(workspace.name or folder.root.name, style)
+            tools.extend(FOLDER_TOOLS)
+        max_rounds = MAX_FOLDER_ROUNDS if folder is not None else MAX_ROUNDS
         betas = [FALLBACK_BETA]
         connected: dict[str, Any] = {}
         if extensions.connectors:
@@ -1075,7 +1159,7 @@ def run_turn(
         thread.model = model
         _save(session, thread, messages)
 
-        toolbox = Toolbox(context, session, user, skills=extensions.skills)
+        toolbox = Toolbox(context, session, user, skills=extensions.skills, folder=folder)
         recovered = False
         bad_json = 0
         rounds = 0
@@ -1084,10 +1168,13 @@ def run_turn(
                 yield {"type": "notice", "text": "Stopped."}
                 break
             rounds += 1
-            if rounds > MAX_ROUNDS:
+            if rounds > max_rounds:
                 yield {
                     "type": "error",
-                    "message": f"Stopped after {MAX_ROUNDS} steps without finishing.",
+                    "message": (
+                        f"Stopped after {max_rounds} steps without finishing. Say "
+                        "“continue” to carry on from here."
+                    ),
                 }
                 break
 

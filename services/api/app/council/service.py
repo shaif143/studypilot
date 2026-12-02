@@ -37,6 +37,7 @@ from app.storage.repositories import (
     CourseRepository,
     DocumentRepository,
     UserRepository,
+    WorkspaceRepository,
     WritingSampleRepository,
 )
 
@@ -146,6 +147,26 @@ def files_text(
                     "text": text[:MAX_FILE_CHARS],
                 }
             )
+    return out
+
+
+def linked_folder_files(session: Session, user_id: str, brief: Any) -> list[dict[str, str]]:
+    """What is in the folders on this Mac linked to the brief's assignment.
+
+    Read now, straight from disk, with nothing indexed first: the listing of
+    each folder and the text of its readable documents, smallest first. The
+    discussion has no tools to open more, so this is what it is given.
+    """
+    if not getattr(brief, "folder_id", None):
+        return []
+    from app.assistant.folder import Folder
+
+    out: list[dict[str, str]] = []
+    for workspace in WorkspaceRepository(session).list(user_id, brief.course_id):
+        if workspace.folder_id != brief.folder_id:
+            continue
+        for item in Folder(workspace.path).digest(max_chars=MAX_FILE_CHARS):
+            out.append({"title": f"{workspace.name}/{item['title']}", "text": item["text"]})
     return out
 
 
@@ -341,6 +362,7 @@ def _discuss(
         guide = agreed.result_markdown if agreed else ""
         style = writing_style(session, user_id)
     files = files_text(documents, user_id, assignment_files(documents, user_id, brief))
+    files += linked_folder_files(session, user_id, brief)
 
     run.status = "running"
     run.members = [
@@ -379,6 +401,7 @@ def _discuss(
         guide=guide,
         files=files,
         style=style,
+        request=(run.instructions or "").strip(),
     )
     outcome = Discussion(task, members, emit=emit, should_stop=stop_event.is_set).run()
 

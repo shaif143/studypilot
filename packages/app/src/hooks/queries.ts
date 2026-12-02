@@ -67,6 +67,8 @@ import type {
   TranscriptStatus,
   UploadResult,
   UserSettings,
+  Workspace,
+  Workspaces,
   WritingSamples,
 } from '@studypilot/shared';
 import {
@@ -1398,6 +1400,34 @@ export function useFolders(courseId: string | undefined) {
 }
 
 /** Create, rename and delete folders; each answers with the course's folders as they now are. */
+const workspacesKey = (courseId: string) => ['workspaces', courseId] as const;
+
+/** The folders on this Mac linked to a course to be worked in. */
+export function useWorkspaces(courseId: string | undefined) {
+  const client = useClient();
+  return useQuery<Workspaces>({
+    queryKey: workspacesKey(courseId ?? ''),
+    queryFn: () => client.workspaces(courseId),
+    enabled: Boolean(courseId),
+  });
+}
+
+export function useWorkspaceActions(courseId: string) {
+  const client = useClient();
+  const queryClient = useQueryClient();
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: workspacesKey(courseId) });
+  const link = useMutation<Workspace, Error, { path: string; folderId?: string }>({
+    mutationFn: ({ path, folderId }) =>
+      client.linkWorkspace({ course_id: courseId, path, folder_id: folderId }),
+    onSuccess: refresh,
+  });
+  const unlink = useMutation<Workspaces, Error, string>({
+    mutationFn: (id) => client.unlinkWorkspace(id),
+    onSuccess: (result) => queryClient.setQueryData(workspacesKey(courseId), result),
+  });
+  return { link, unlink, refresh };
+}
+
 const WRITING_SAMPLES_KEY = ['writing-samples'] as const;
 
 /** What the student has given as examples of how they write. */

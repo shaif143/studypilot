@@ -36,7 +36,6 @@ import {
   useDocuments,
   useFolderActions,
   useFolders,
-  useLinkLocalFolder,
   useLocalFolders,
   useRescanLocalFolder,
   useSetDocumentFolder,
@@ -44,10 +43,13 @@ import {
   useUnlinkLocalFolder,
   useUploadArchive,
   useUploadDocument,
+  useWorkspaceActions,
+  useWorkspaces,
   useWritingSampleActions,
   useWritingSamples,
 } from '../hooks/queries';
 import { ACCEPT_ATTRIBUTE, isArchive, partitionFiles, relativePathOf } from '../lib/uploads';
+import { folderSummary } from './FolderChat';
 
 /** The files that came with a brief: everything else filed in its folder. */
 export function filesOfBrief(
@@ -86,6 +88,42 @@ export interface AddProgress {
 
 const IDLE: AddProgress = { running: false, total: 0, done: 0, current: '', added: 0, notes: [] };
 const MAX_NOTES = 8;
+/** More files than this are not read without asking first. */
+const LARGE_SELECTION = 60;
+
+/** A large selection, held: reading it takes a long time, and there may be a faster way. */
+export function HeldSelection({
+  count,
+  canLink,
+  onRead,
+  onCancel,
+}: {
+  count: number;
+  /** In the Mac app a folder can be linked where it is, which takes no time. */
+  canLink: boolean;
+  onRead: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Callout tone="caution" className="mt-3" icon={<AlertTriangle size={14} />}>
+      <p>
+        That is {count.toLocaleString()} files. Adding them reads and indexes every one, which takes
+        several minutes for a folder this size.{' '}
+        {canLink
+          ? 'To work in the folder straight away, cancel and use “Link a folder on this Mac”: it reads nothing until it is needed.'
+          : 'A data set is rarely worth adding: add the brief, the code and the documents.'}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button size="sm" onClick={onRead}>
+          Read all {count.toLocaleString()}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </Callout>
+  );
+}
 
 /**
  * Add files to an assignment's folder, one after another. An archive is sent
@@ -97,11 +135,18 @@ export function useAddAssignmentFiles(courseId: string) {
   const settings = useSettings();
   const allowCloud = Boolean(settings.data?.allow_cloud_processing);
   const [progress, setProgress] = useState<AddProgress>(IDLE);
+  /** A selection too large to start without asking: every file is read one by one. */
+  const [held, setHeld] = useState<{ files: File[]; folderId: string; count: number } | null>(null);
   const stop = useRef(false);
 
   const add = useCallback(
-    async (candidates: File[], folderId: string) => {
+    async (candidates: File[], folderId: string, confirmed = false) => {
       const { accepted, rejected } = partitionFiles(candidates);
+      if (!confirmed && accepted.length > LARGE_SELECTION) {
+        setHeld({ files: candidates, folderId, count: accepted.length });
+        return 0;
+      }
+      setHeld(null);
       const notes = rejected.map((item) => `${item.file.name}: ${item.reason}`);
       let added = 0;
       stop.current = false;
@@ -161,6 +206,10 @@ export function useAddAssignmentFiles(courseId: string) {
   return {
     progress,
     add,
+    held,
+    /** Read the held selection after all, or let it go. */
+    confirmHeld: () => (held ? add(held.files, held.folderId, true) : Promise.resolve(0)),
+    dropHeld: () => setHeld(null),
     stop: () => {
       stop.current = true;
     },
@@ -297,7 +346,16 @@ function linkSentence(link: LocalFolderLink): string {
 /**
  * The files of one assignment, on the brief's own page.
  */
-export function AssignmentFiles({ courseId, brief }: { courseId: string; brief: DocumentSummary }) {
+export function AssignmentFiles({
+  courseId,
+  brief,
+  onOpenFolder,
+}: {
+  courseId: string;
+  brief: DocumentSummary;
+  /** Open the chat that works in a linked folder. */
+  onOpenFolder: (workspaceId: string) => void;
+}) {
   const { platform } = useApp();
   const documents = useDocuments(courseId);
   const folders = useFolders(courseId);
@@ -305,12 +363,17 @@ export function AssignmentFiles({ courseId, brief }: { courseId: string; brief: 
   const moveBrief = useSetDocumentFolder(courseId);
   const remove = useDeleteDocument();
   const localFolders = useLocalFolders();
-  const link = useLinkLocalFolder();
   const rescan = useRescanLocalFolder();
   const unlink = useUnlinkLocalFolder();
-  const settings = useSettings();
-  const { progress, add, stop, clear } = useAddAssignmentFiles(courseId);
+  const { progress, add, stop, clear, held, confirmHeld, dropHeld } =
+    useAddAssignmentFiles(courseId);
+  const workspaces = useWorkspaces(courseId);
+  const workspaceActions = useWorkspaceActions(courseId);
   const [problem, setProblem] = useState('');
+  const linked = (workspaces.data?.workspaces ?? []).filter(
+    (item) => Boolean(brief.folder_id) && item.folder_id === brief.folder_id,
+  );
+  const canLink = Boolean(platform.pickFolder) && Boolean(workspaces.data?.available);
 
   const files = useMemo(() => filesOfBrief(documents.data, brief), [brief, documents.data]);
   const links = (localFolders.data?.links ?? []).filter(
@@ -343,6 +406,7 @@ export function AssignmentFiles({ courseId, brief }: { courseId: string; brief: 
   };
   const { inputs, pickFiles, pickFolder } = usePickers((picked) => void addFiles(picked));
 
+  /** Link a folder where it is. Nothing in it is read, so this takes no time. */
   const linkFolder = async () => {
     if (!platform.pickFolder) return;
     setProblem('');
@@ -350,14 +414,8 @@ export function AssignmentFiles({ courseId, brief }: { courseId: string; brief: 
       const path = await platform.pickFolder();
       if (!path) return;
       const folderId = await ensureFolder();
-      await link.mutateAsync({
-        course_id: courseId,
-        path,
-        recursive: true,
-        read_media: Boolean(settings.data?.allow_cloud_processing),
-        kind: 'assignment_file',
-        folder_id: folderId,
-      });
+      const made = await workspaceActions.link.mutateAsync({ path, folderId });
+      onOpenFolder(made.id);
     } catch (error) {
       setProblem(describeError(error));
     }
@@ -379,13 +437,14 @@ export function AssignmentFiles({ courseId, brief }: { courseId: string; brief: 
         <Button size="sm" icon={<FolderOpen size={14} />} disabled={busy} onClick={pickFolder}>
           Add a folder
         </Button>
-        {platform.pickFolder && localFolders.data?.available ? (
+        {canLink ? (
           <Button
             size="sm"
+            variant="primary"
             icon={<FolderSymlink size={14} />}
-            loading={link.isPending}
+            loading={workspaceActions.link.isPending}
             disabled={busy}
-            title="The folder is read where it is. Nothing is copied, and Read again follows what changed in it."
+            title="Instant: the folder is used where it is. Nothing is copied or indexed, and Claude opens what it needs."
             onClick={() => void linkFolder()}
           >
             Link a folder on this Mac
@@ -398,7 +457,39 @@ export function AssignmentFiles({ courseId, brief }: { courseId: string; brief: 
           {problem}
         </Callout>
       ) : null}
+      {held ? (
+        <HeldSelection
+          count={held.count}
+          canLink={canLink}
+          onRead={() => void confirmHeld()}
+          onCancel={dropHeld}
+        />
+      ) : null}
       <AddOutcome progress={progress} onStop={stop} onDismiss={clear} />
+
+      {linked.length > 0 ? (
+        <ul aria-label="Folders on this Mac" className="mt-3 list-none space-y-1.5 !pl-0">
+          {linked.map((item) => (
+            <li
+              key={item.id}
+              className="flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-subtle)] px-2.5 py-1.5 text-[0.75rem]"
+            >
+              <FolderSymlink size={13} className="shrink-0 text-[var(--text-accent)]" />
+              <span className="min-w-0 flex-1 basis-[10rem]">
+                <span className="block truncate font-medium text-[var(--text-primary)]">
+                  {item.name}
+                </span>
+                <span className="block text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+                  {folderSummary(item)}
+                </span>
+              </span>
+              <Button size="sm" onClick={() => onOpenFolder(item.id)}>
+                Work in it with Claude
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       {links.length > 0 ? (
         <ul aria-label="Linked folders" className="mt-3 space-y-1.5">
@@ -510,8 +601,9 @@ export function AssignmentFiles({ courseId, brief }: { courseId: string; brief: 
  * "Add files" on a folder of the assignments list, for a folder that has no
  * brief chosen yet: the whole assignment can be dropped in first.
  */
-export function useFolderAddFiles(courseId: string, folder: CourseFolder) {
-  const { progress, add, stop, clear } = useAddAssignmentFiles(courseId);
+export function useFolderAddFiles(courseId: string, folder: CourseFolder, canLink = false) {
+  const { progress, add, stop, clear, held, confirmHeld, dropHeld } =
+    useAddAssignmentFiles(courseId);
   const { inputs, pickFiles, pickFolder } = usePickers((picked) => {
     if (picked.length > 0) void add(picked, folder.id);
   }, folder.name);
@@ -541,7 +633,19 @@ export function useFolderAddFiles(courseId: string, folder: CourseFolder) {
         </Button>
       </>
     ),
-    outcome: <AddOutcome progress={progress} onStop={stop} onDismiss={clear} />,
+    outcome: (
+      <>
+        {held ? (
+          <HeldSelection
+            count={held.count}
+            canLink={canLink}
+            onRead={() => void confirmHeld()}
+            onCancel={dropHeld}
+          />
+        ) : null}
+        <AddOutcome progress={progress} onStop={stop} onDismiss={clear} />
+      </>
+    ),
   };
 }
 

@@ -181,6 +181,7 @@ def start_council(
         phase="queued",
         phase_detail="Starting.",
         reference_document_ids=references,
+        instructions=" ".join(payload.instructions.split()) or None,
     )
     session.commit()  # the job's own session must see the row
     council.start(
@@ -289,6 +290,13 @@ def _unlink_local_folders(user_id: str, folder_id: str, documents: DocumentsDep)
         if link.folder_id == folder_id:
             local_folders.cancel_scan(link.id)
             links.unlink(user_id, link.id)
+    from app.storage.repositories import WorkspaceRepository
+
+    workspaces = WorkspaceRepository(documents.session)
+    for workspace in workspaces.list(user_id):
+        if workspace.folder_id == folder_id:
+            # Only the link goes: nothing on disk is the app's to delete.
+            workspaces.unlink(user_id, workspace.id)
 
 
 @router.delete("/folders/{folder_id}", response_model=list[FolderOut])
