@@ -50,6 +50,11 @@ from app.storage.files import BlobNotFoundError
 
 log = logging.getLogger(__name__)
 
+#: What a document is to its course. An ``assignment`` is a brief; an
+#: ``assignment_file`` is something that came with one (a starter notebook,
+#: a data file, the marking scheme) and is read by the models working on it.
+DOCUMENT_KINDS = frozenset({"lecture", "past_paper", "assignment", "textbook", "assignment_file"})
+
 router = APIRouter(prefix="/api", tags=["documents"], dependencies=[Depends(require_token)])
 
 _upload_lock = threading.Lock()
@@ -105,18 +110,35 @@ async def upload_document(
     if await request.is_disconnected():
         _discard_cancelled(context, documents, chunks, user.id, [result])
         return result
-    if folder_id:
-        from app.storage.repositories import FolderRepository, NotFoundError
-
-        try:
-            folder = FolderRepository(documents.session).get(user.id, folder_id)
-        except NotFoundError:
-            folder = None
-        if folder is not None and folder.course_id == course_id:
-            documents.get(user.id, result.document.id).folder_id = folder.id
-            documents.session.flush()
-            result.document.folder_id = folder.id
+    _file_in_folder(documents, user.id, course_id, folder_id, result)
     return result
+
+
+def _file_in_folder(
+    documents: DocumentsDep, user_id: str, course_id: str, folder_id: str, result: UploadResponse
+) -> None:
+    """Put an uploaded document in a folder of its course; an unknown folder is ignored."""
+    if not folder_id:
+        return
+    from app.storage.repositories import FolderRepository, NotFoundError
+
+    try:
+        folder = FolderRepository(documents.session).get(user_id, folder_id)
+    except NotFoundError:
+        return
+    if folder.course_id != course_id:
+        return
+    document = documents.get(user_id, result.document.id)
+    if result.deduplicated and document.folder_id and document.folder_id != folder.id:
+        # Already in the course and filed elsewhere (a lecture, say): it stays
+        # where it is, and says so, rather than vanish from its own folder.
+        result.warnings = [
+            "This file is already in this course, in another folder; it was left there."
+        ]
+        return
+    document.folder_id = folder.id
+    documents.session.flush()
+    result.document.folder_id = folder.id
 
 
 def _discard_cancelled(
@@ -167,6 +189,8 @@ async def upload_archive(
     users: UsersDep,
     file: UploadFile = File(...),
     kind: str = Form(default="lecture"),
+    #: The folder of this course to file every member in, if any.
+    folder_id: str = Form(default=""),
     #: Consent for a cloud model to read the images and recordings inside.
     allow_cloud: bool = Form(default=False),
 ) -> ArchiveUploadResponse:
@@ -243,6 +267,7 @@ async def upload_archive(
         except UnsupportedFileError as exc:
             results.append(ArchiveMemberOut(path=member.path, status="skipped", detail=str(exc)))
             continue
+        _file_in_folder(documents, user.id, course_id, folder_id, result)
         results.append(ArchiveMemberOut(path=member.path, status=result.status, result=result))
     if cancelled or await request.is_disconnected():
         _discard_cancelled(
@@ -361,7 +386,7 @@ def _ingest_upload_locked(
         )
 
     context.blobs.put(data)
-    if kind not in {"lecture", "past_paper", "assignment", "textbook"}:
+    if kind not in DOCUMENT_KINDS:
         kind = "lecture"
 
     document = documents.create(

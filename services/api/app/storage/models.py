@@ -159,7 +159,7 @@ class Document(Base, TimestampMixin):
     #: "pending" | "processing" | "indexed" | "partial" | "failed"
     status: Mapped[str] = mapped_column(String(16), default="pending")
     status_detail: Mapped[str] = mapped_column(Text, default="")
-    #: Which document kinds are present: lecture | past_paper | assignment | textbook
+    #: lecture | past_paper | assignment (a brief) | textbook | assignment_file
     kind: Mapped[str] = mapped_column(String(32), default="lecture")
     embedding_model: Mapped[str] = mapped_column(String(128), default="")
     extraction_meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -710,6 +710,11 @@ class LocalFolderLink(Base, TimestampMixin):
     read_media: Mapped[bool] = mapped_column(Boolean, default=False)
     last_scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     last_summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: What its files are to the course: lectures, or the files of an assignment.
+    #: Empty on links made before this was asked, which are lectures.
+    kind: Mapped[str | None] = mapped_column(String(32), default=None)
+    #: The course folder its files are filed in, if any (an assignment's folder).
+    folder_id: Mapped[str | None] = mapped_column(String(32), default=None)
 
 
 class SlideGuide(Base, TimestampMixin):
@@ -744,6 +749,25 @@ class SlideGuide(Base, TimestampMixin):
     saw_image: Mapped[bool] = mapped_column(Boolean, default=False)
     #: True when the class transcript was in front of the model too.
     used_transcript: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class WritingSample(Base, TimestampMixin):
+    """Something the student wrote, kept as an example of how they write.
+
+    It belongs to the student, not to a course: a way of writing is the same
+    in every module. Only its text is kept, and it is never indexed, searched
+    or cited from: its one use is to show a model the tone and shape the
+    student's own report should have.
+    """
+
+    __tablename__ = "writing_samples"
+    __table_args__ = (Index("ix_writing_samples_user", "user_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id", ondelete="CASCADE"))
+    filename: Mapped[str] = mapped_column(String(512), default="")
+    text: Mapped[str] = mapped_column(Text, default="")
+    word_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class LectureTranscript(Base, TimestampMixin):

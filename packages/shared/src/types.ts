@@ -787,6 +787,10 @@ export interface LocalFolderLink {
   read_media: boolean;
   last_scanned_at: string | null;
   last_summary: Record<string, number>;
+  /** "assignment_file" for a folder linked to an assignment. */
+  kind?: string | null;
+  /** The course folder its files are filed in, if any. */
+  folder_id?: string | null;
   /** Present while a scan runs, and for a few minutes after. */
   scan: LocalFolderScan | null;
 }
@@ -802,6 +806,25 @@ export interface LocalFolderLinkInput {
   path: string;
   recursive?: boolean;
   read_media?: boolean;
+  /** What its files are: lectures (the default), or the files of an assignment. */
+  kind?: 'lecture' | 'assignment_file';
+  /** The course folder to file them in: an assignment's folder. */
+  folder_id?: string;
+}
+
+/** Something the student wrote, kept as an example of how they write. */
+export interface WritingSample {
+  id: string;
+  filename: string;
+  word_count: number;
+  /** Its opening words. */
+  preview: string;
+  created_at: string | null;
+}
+
+export interface WritingSamples {
+  samples: WritingSample[];
+  max_samples: number;
 }
 
 export interface NoteSaveRequest {

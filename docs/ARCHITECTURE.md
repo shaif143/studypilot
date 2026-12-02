@@ -817,6 +817,43 @@ A block that fails validation is sent back once with the reason. A slide
 that states a formula and came back with nothing to vary is sent back too.
 What still fails is left out, and the explanation is kept without it.
 
+### An assignment's files and the student's style
+
+A brief is a document of kind `assignment`. What came with it is a document
+of kind `assignment_file`, filed in the same course folder (section
+`assignments`); that folder is the whole association, and a brief with none
+is given one, named after it, when its first file is added. Uploads and
+archive members take a `folder_id`; a linked local folder (`LocalFolderLink`)
+carries a `kind` and a `folder_id`, so its files land beside the brief.
+`assignment_file` documents are not briefs and not lectures: they are left
+out of the assignments list, the course's slides, quizzes and exam analysis.
+
+More kinds of file are read, because an assignment is rarely a PDF.
+`ingestion/textfiles.py` lays text, Markdown, code and data files, and Word
+documents, out as pages through the notebook renderer: text and code as
+written under the file's name, the first 200 rows of a `.csv`, a `.docx`
+with its headings, lists and tables read from its XML with the standard
+library. A file is taken for text by its name and by decoding as text; a
+Word file by containing `word/document.xml`. Nothing is executed. Archives
+and folder scans pass over `node_modules`, `venv`, `__pycache__`, build
+output and dot-folders.
+
+In a council run (`council/service.py`) the brief's files are read whole
+(`files_text`) and given to every model under their names. The room for them
+(35% of a model's budget) is shared from the shortest file up, so a long
+notebook cannot push a short marking scheme out; a file that is cut says so,
+and its ids are always added to the run's references so the rest can still
+be retrieved and cited. The coaching plan's retrieval scope includes them
+too.
+
+Writing samples are a table of their own (`writing_samples`: the text only,
+per user, at most five). They are not documents, so they are never indexed,
+retrieved or cited. For a `solution` run, `style_excerpt` takes passages
+from the opening, middle and close of each sample, stopping at the
+reference list, and the task gains `STYLE_RULE`: write in this manner, take
+nothing of what it says, and where a habit would break the brief the brief
+wins. A `guide` run is not given the sample.
+
 ### Attachments on a question
 
 `POST /api/tutor/ask` takes `attachments`: up to ten files as name and

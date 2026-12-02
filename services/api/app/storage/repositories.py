@@ -52,6 +52,7 @@ from app.storage.models import (
     Topic,
     User,
     UserSettings,
+    WritingSample,
 )
 
 
@@ -943,7 +944,15 @@ class LocalFolderRepository:
         return row
 
     def link_folder(
-        self, user_id: str, course_id: str, *, path: str, recursive: bool, read_media: bool
+        self,
+        user_id: str,
+        course_id: str,
+        *,
+        path: str,
+        recursive: bool,
+        read_media: bool,
+        kind: str | None = None,
+        folder_id: str | None = None,
     ) -> LocalFolderLink:
         row = self.session.scalar(
             select(LocalFolderLink).where(
@@ -957,6 +966,8 @@ class LocalFolderRepository:
             self.session.add(row)
         row.recursive = recursive
         row.read_media = read_media
+        row.kind = kind
+        row.folder_id = folder_id
         self.session.flush()
         return row
 
@@ -1037,6 +1048,41 @@ class SlideGuideRepository:
             setattr(row, key, value)
         self.session.flush()
         return row
+
+
+class WritingSampleRepository:
+    """The student's own writing, kept as examples of their style."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def list(self, user_id: str) -> list[WritingSample]:
+        return list(
+            self.session.scalars(
+                select(WritingSample)
+                .where(WritingSample.user_id == user_id)
+                .order_by(WritingSample.created_at)
+            )
+        )
+
+    def add(self, user_id: str, *, filename: str, text: str, word_count: int) -> WritingSample:
+        row = WritingSample(
+            user_id=user_id, filename=filename[:512], text=text, word_count=word_count
+        )
+        self.session.add(row)
+        self.session.flush()
+        return row
+
+    def delete(self, user_id: str, sample_id: str) -> None:
+        row = self.session.scalar(
+            select(WritingSample).where(
+                WritingSample.user_id == user_id, WritingSample.id == sample_id
+            )
+        )
+        if row is None:
+            raise NotFoundError("That writing sample does not exist.")
+        self.session.delete(row)
+        self.session.flush()
 
 
 class TranscriptRepository:

@@ -46,6 +46,7 @@ from app.storage.repositories import (
     TopicRepository,
     TranscriptRepository,
     UserRepository,
+    WritingSampleRepository,
 )
 
 log = logging.getLogger(__name__)
@@ -305,6 +306,13 @@ def transcripts(session: SessionDep) -> TranscriptRepository:
 
 
 TranscriptsDep = Annotated[TranscriptRepository, Depends(transcripts)]
+
+
+def writing_samples(session: SessionDep) -> WritingSampleRepository:
+    return WritingSampleRepository(session)
+
+
+WritingSamplesDep = Annotated[WritingSampleRepository, Depends(writing_samples)]
 
 
 def slide_notes(session: SessionDep) -> SlideNoteRepository:

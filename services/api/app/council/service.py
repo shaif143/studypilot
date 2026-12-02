@@ -27,6 +27,7 @@ from app.council.engine import (
     NoAnswerError,
     Task,
 )
+from app.learning.writing_style import style_excerpt
 from app.models.base import ConsentRequiredError, ProviderUnavailableError
 from app.models.registry import get_llm_provider
 from app.runtime import RuntimeContext
@@ -36,6 +37,7 @@ from app.storage.repositories import (
     CourseRepository,
     DocumentRepository,
     UserRepository,
+    WritingSampleRepository,
 )
 
 log = logging.getLogger(__name__)
@@ -101,6 +103,56 @@ def members_from(seats: list[dict[str, Any]], only: list[str] | None = None) -> 
         for seat in seats
         if seat["ready"] and (not only or seat["key"] in only)
     ]
+
+
+READABLE = frozenset({"indexed", "partial"})
+#: Characters of the student's writing shown to a model.
+STYLE_CHARS = 9_000
+#: Characters read from one of an assignment's own files.
+MAX_FILE_CHARS = 60_000
+
+
+def assignment_files(documents: DocumentRepository, user_id: str, brief: Any) -> list[Any]:
+    """The files that came with a brief: everything readable filed in its folder.
+
+    A brief on its own, outside any folder, has none. Another brief in the
+    same folder is a different assignment's and is not one of them.
+    """
+    if not getattr(brief, "folder_id", None):
+        return []
+    return [
+        document
+        for document in documents.list(user_id, brief.course_id)
+        if document.folder_id == brief.folder_id
+        and document.id != brief.id
+        and document.kind != "assignment"
+        and document.status in READABLE
+    ]
+
+
+def files_text(
+    documents: DocumentRepository, user_id: str, files: list[Any]
+) -> list[dict[str, str]]:
+    """Each file's own words, whole, under the name it was uploaded with."""
+    out: list[dict[str, str]] = []
+    for document in files:
+        text = "\n\n".join(
+            page.text for page in documents.pages(user_id, document.id) if page.text
+        ).strip()
+        if text:
+            out.append(
+                {
+                    "title": document.original_filename or document.title,
+                    "text": text[:MAX_FILE_CHARS],
+                }
+            )
+    return out
+
+
+def writing_style(session: Session, user_id: str) -> str:
+    """Passages of the student's own writing, or nothing if they gave none."""
+    samples = [row.text for row in WritingSampleRepository(session).list(user_id) if row.text]
+    return style_excerpt(samples, STYLE_CHARS) if samples else ""
 
 
 def gather_passages(
@@ -283,9 +335,12 @@ def _discuss(
         document_ids=[str(item) for item in run.reference_document_ids],
     )
     guide = ""
+    style = ""
     if run.kind == "solution":
         agreed = CouncilRepository(session).latest_done(user_id, run.document_id, "guide")
         guide = agreed.result_markdown if agreed else ""
+        style = writing_style(session, user_id)
+    files = files_text(documents, user_id, assignment_files(documents, user_id, brief))
 
     run.status = "running"
     run.members = [
@@ -322,6 +377,8 @@ def _discuss(
         brief_text=brief_text,
         passages=passages,
         guide=guide,
+        files=files,
+        style=style,
     )
     outcome = Discussion(task, members, emit=emit, should_stop=stop_event.is_set).run()
 

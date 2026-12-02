@@ -1843,6 +1843,20 @@
         "title": "Body_add_project_file_api_assistant_projects__project_id__files_post",
         "type": "object"
       },
+      "Body_add_writing_sample_api_writing_samples_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_add_writing_sample_api_writing_samples_post",
+        "type": "object"
+      },
       "Body_upload_archive_api_courses__course_id__documents_archive_post": {
         "properties": {
           "allow_cloud": {
@@ -1853,6 +1867,11 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "title": "File",
+            "type": "string"
+          },
+          "folder_id": {
+            "default": "",
+            "title": "Folder Id",
             "type": "string"
           },
           "kind": {
@@ -2736,7 +2755,8 @@
                   "lecture",
                   "past_paper",
                   "assignment",
-                  "textbook"
+                  "textbook",
+                  "assignment_file"
                 ],
                 "type": "string"
               },
@@ -3305,6 +3325,14 @@
               "type": "object"
             },
             "title": "Slide Notes",
+            "type": "array"
+          },
+          "writing_samples": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Writing Samples",
             "type": "array"
           }
         },
@@ -4014,6 +4042,20 @@
             "title": "Course Id",
             "type": "string"
           },
+          "folder_id": {
+            "default": "",
+            "title": "Folder Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "lecture",
+            "enum": [
+              "lecture",
+              "assignment_file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "path": {
             "maxLength": 1024,
             "minLength": 1,
@@ -4049,9 +4091,31 @@
             "title": "Course Id",
             "type": "string"
           },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           },
           "last_scanned_at": {
             "anyOf": [
@@ -6199,6 +6263,65 @@
           "url"
         ],
         "title": "VideoLinkOut",
+        "type": "object"
+      },
+      "WritingSampleOut": {
+        "description": "Something the student wrote, kept as an example of their style.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "preview": {
+            "default": "",
+            "title": "Preview",
+            "type": "string"
+          },
+          "word_count": {
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "word_count"
+        ],
+        "title": "WritingSampleOut",
+        "type": "object"
+      },
+      "WritingSamplesOut": {
+        "properties": {
+          "max_samples": {
+            "default": 5,
+            "title": "Max Samples",
+            "type": "integer"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/WritingSampleOut"
+            },
+            "title": "Samples",
+            "type": "array"
+          }
+        },
+        "title": "WritingSamplesOut",
         "type": "object"
       }
     }
@@ -18033,6 +18156,268 @@
         "summary": "Import Github Issue",
         "tags": [
           "tutor"
+        ]
+      }
+    },
+    "/api/writing-samples": {
+      "get": {
+        "description": "What the student has given as examples of how they write.",
+        "operationId": "list_writing_samples_api_writing_samples_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-studypilot-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Studypilot-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "studypilot_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Studypilot Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingSamplesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Writing Samples",
+        "tags": [
+          "assignments"
+        ]
+      },
+      "post": {
+        "description": "Keep something the student wrote as an example of their style.\n\nOnly its text is kept. It is not added to any course, not searched and\nnot cited from: it is shown to the models that complete an assignment,\nfor the manner of the writing and nothing else.",
+        "operationId": "add_writing_sample_api_writing_samples_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-studypilot-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Studypilot-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "studypilot_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Studypilot Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_add_writing_sample_api_writing_samples_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingSamplesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Writing Sample",
+        "tags": [
+          "assignments"
+        ]
+      }
+    },
+    "/api/writing-samples/{sample_id}": {
+      "delete": {
+        "operationId": "remove_writing_sample_api_writing_samples__sample_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample_id",
+            "required": true,
+            "schema": {
+              "title": "Sample Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-studypilot-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Studypilot-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "studypilot_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Studypilot Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingSamplesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Writing Sample",
+        "tags": [
+          "assignments"
         ]
       }
     },

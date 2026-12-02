@@ -27,9 +27,11 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.ingestion.archives import TOOL_DIRS
 from app.ingestion.media import MediaReader, is_audio, is_image, normalise_image, sniff_media_type
 from app.ingestion.pipeline import UnsupportedFileError, ingest_document, validate_upload
 from app.ingestion.removal import remove_document
+from app.ingestion.textfiles import DOCX_SUFFIXES, TEXT_SUFFIXES
 from app.runtime import RuntimeContext
 from app.storage.models import LocalFolderLink
 from app.storage.repositories import (
@@ -43,14 +45,16 @@ log = logging.getLogger(__name__)
 
 #: What a folder scan takes on. Archives are left where they are: the
 #: student can upload one from the Library to unpack it.
-DOCUMENT_SUFFIXES = frozenset({".pdf", ".pptx", ".ppt", ".ipynb", ".html", ".htm"})
+DOCUMENT_SUFFIXES = (
+    frozenset({".pdf", ".pptx", ".ppt", ".ipynb", ".html", ".htm"}) | DOCX_SUFFIXES | TEXT_SUFFIXES
+)
 MEDIA_SUFFIXES = frozenset(
     {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".wav", ".mp3", ".m4a"}
 )
 INDEXABLE_SUFFIXES = DOCUMENT_SUFFIXES | MEDIA_SUFFIXES
 MAX_FILES_PER_SCAN = 500
 #: Folders no student wants indexed, however the files inside are named.
-_SKIP_DIRS = {"node_modules", ".git", "__MACOSX", ".Trash", "Library", "StudyPilot Notes"}
+_SKIP_DIRS = {".git", ".Trash", "Library", "StudyPilot Notes"} | TOOL_DIRS
 
 #: Builds the consent-gated reader for a media type, on the scan's own session.
 MediaReaderFactory = Callable[[str, Session], MediaReader]
@@ -228,7 +232,8 @@ def scan_folder(
                         media_type="application/octet-stream",
                         content_hash="",
                         byte_size=file.size,
-                        kind="lecture",
+                        kind=link.kind or "lecture",
+                        folder_id=link.folder_id,
                         status="pending",
                         status_detail="Queued; this folder is being indexed.",
                         source="local_folder",

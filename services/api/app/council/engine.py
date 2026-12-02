@@ -50,7 +50,7 @@ log = logging.getLogger(__name__)
 MAX_VOTE_ROUNDS = 3
 MAX_ISSUES_PER_REVIEW = 8
 #: Characters of brief, guide and references a model is given.
-CLOUD_BUDGET = 60_000
+CLOUD_BUDGET = 90_000
 LOCAL_BUDGET = 6_000
 #: A model on this machine writes a few words a second. Asked for a long
 #: answer it would hold every stage up for minutes, so it is asked for a short
@@ -104,10 +104,19 @@ class Task:
     passages: list[dict[str, Any]]
     #: The agreed guide, when the task is to complete the assignment by it.
     guide: str = ""
+    #: The files that came with the assignment, in full: {"title", "text"}.
+    files: list[dict[str, str]] = field(default_factory=list)
+    #: Passages of the student's own writing, for the manner of the finished work.
+    style: str = ""
 
     @property
     def instructions(self) -> str:
-        return prompts.SOLUTION_TASK if self.kind == "solution" else prompts.GUIDE_TASK
+        task = prompts.SOLUTION_TASK if self.kind == "solution" else prompts.GUIDE_TASK
+        if self.files:
+            task += prompts.FILES_RULE
+        if self.style and self.kind == "solution":
+            task += prompts.STYLE_RULE
+        return task
 
     def block(self, member: Member) -> str:
         return prompts.task_block(
@@ -117,6 +126,8 @@ class Task:
             passages=self.passages,
             guide=self.guide,
             budget=member.budget,
+            files=self.files,
+            style=self.style if self.kind == "solution" else "",
         )
 
 

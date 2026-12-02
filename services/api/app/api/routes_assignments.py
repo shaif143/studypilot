@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
 from app.agents.service import build_retriever, resolve_provider
 from app.api.deps import (
@@ -22,6 +22,7 @@ from app.api.deps import (
     SessionDep,
     UserDep,
     UsersDep,
+    WritingSamplesDep,
     require_token,
 )
 from app.api.schemas import (
@@ -32,9 +33,12 @@ from app.api.schemas import (
     DocumentOut,
     PlanRequest,
     StepApprovalRequest,
+    WritingSampleOut,
+    WritingSamplesOut,
 )
 from app.assignments.planner import build_plan
 from app.assignments.review import ReviewNeedsModelError, review_attempt
+from app.learning import writing_style
 from app.storage.models import Document
 
 log = logging.getLogger(__name__)
@@ -138,6 +142,10 @@ def draft_plan(
         for d in documents.list(user.id, brief.course_id)
         if d.kind in LECTURE_KINDS and d.status in {"indexed", "partial"}
     ]
+    # What came with the assignment is part of what its steps may point to.
+    from app.council.service import assignment_files
+
+    lecture_ids += [d.id for d in assignment_files(documents, user.id, brief)]
 
     # --- memory: what the student decided before -------------------------
     # On the previous draft of this brief, and anywhere in this course.
@@ -315,3 +323,65 @@ def check_attempt(
         },
     )
     return AttemptReviewOut.model_validate(row)
+
+
+# --- the student's own writing ----------------------------------------------------
+def _samples_out(user_id: str, samples: WritingSamplesDep) -> WritingSamplesOut:
+    return WritingSamplesOut(
+        samples=[
+            WritingSampleOut(
+                id=row.id,
+                filename=row.filename,
+                word_count=row.word_count,
+                preview=" ".join(row.text.split())[:180],
+                created_at=row.created_at,
+            )
+            for row in samples.list(user_id)
+        ],
+        max_samples=writing_style.MAX_SAMPLES,
+    )
+
+
+@router.get("/writing-samples", response_model=WritingSamplesOut)
+def list_writing_samples(user: UserDep, samples: WritingSamplesDep) -> WritingSamplesOut:
+    """What the student has given as examples of how they write."""
+    return _samples_out(user.id, samples)
+
+
+@router.post(
+    "/writing-samples", response_model=WritingSamplesOut, status_code=status.HTTP_201_CREATED
+)
+async def add_writing_sample(
+    user: UserDep, samples: WritingSamplesDep, file: UploadFile = File(...)
+) -> WritingSamplesOut:
+    """Keep something the student wrote as an example of their style.
+
+    Only its text is kept. It is not added to any course, not searched and
+    not cited from: it is shown to the models that complete an assignment,
+    for the manner of the writing and nothing else.
+    """
+    if len(samples.list(user.id)) >= writing_style.MAX_SAMPLES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"You can keep {writing_style.MAX_SAMPLES} writing samples. Remove one first.",
+        )
+    data = await file.read()
+    try:
+        text = writing_style.read_sample(file.filename or "sample", data)
+    except writing_style.WritingSampleError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    samples.add(
+        user.id,
+        filename=file.filename or "sample",
+        text=text,
+        word_count=len(text.split()),
+    )
+    return _samples_out(user.id, samples)
+
+
+@router.delete("/writing-samples/{sample_id}", response_model=WritingSamplesOut)
+def remove_writing_sample(
+    sample_id: str, user: UserDep, samples: WritingSamplesDep
+) -> WritingSamplesOut:
+    samples.delete(user.id, sample_id)
+    return _samples_out(user.id, samples)

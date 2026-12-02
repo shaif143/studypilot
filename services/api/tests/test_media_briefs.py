@@ -75,8 +75,12 @@ def test_validate_upload_accepts_images_and_audio(tmp_path):
     settings = Settings(data_dir=tmp_path)
     assert validate_upload("a.png", PNG, settings) == "image/png"
     assert validate_upload("a.wav", wav(), settings) == "audio/wav"
+    # A text file is read now; a binary called one is not, and nor is a type nobody reads.
+    assert validate_upload("a.txt", b"plain text, not a brief", settings) == "text/plain"
     with pytest.raises(UnsupportedFileError, match="Supported files"):
-        validate_upload("a.txt", b"plain text, not a brief", settings)
+        validate_upload("a.txt", b"\x00\x01\x02 not text at all \x00", settings)
+    with pytest.raises(UnsupportedFileError, match="Supported files"):
+        validate_upload("a.pages", b"plain text in a format nobody reads", settings)
 
 
 def test_wav_duration_is_read_from_the_header():

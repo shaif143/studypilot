@@ -45,6 +45,14 @@ from app.ingestion.pptx import (
     looks_like_pptx,
     render_pptx_to_pdf,
 )
+from app.ingestion.textfiles import (
+    DOCX_MEDIA_TYPE,
+    TEXT_MEDIA_TYPE,
+    looks_like_docx,
+    looks_like_text,
+    render_docx_to_pdf,
+    render_text_to_pdf,
+)
 from app.ingestion.topics import (
     detect_topics,
     section_for_pages,
@@ -103,22 +111,39 @@ def validate_upload(filename: str, data: bytes, settings: Settings) -> str:
         return NOTEBOOK_MEDIA_TYPE
     if looks_like_html(data, filename):
         return HTML_MEDIA_TYPE
+    if looks_like_docx(data, filename):
+        return DOCX_MEDIA_TYPE
+    if looks_like_text(data, filename):
+        return TEXT_MEDIA_TYPE
     raise UnsupportedFileError(
-        "Supported files are PDF, PowerPoint (.pptx and .ppt), Jupyter notebooks (.ipynb), "
-        "HTML pages, PNG, JPEG, WebP images, WAV, MP3 or M4A audio, and .zip or .rar "
-        "archives of those. This file does not look like any of those."
+        "Supported files are PDF, PowerPoint (.pptx and .ppt), Word (.docx), Jupyter "
+        "notebooks (.ipynb), HTML pages, text, Markdown, code and .csv files, PNG, JPEG, "
+        "WebP images, WAV, MP3 or M4A audio, and .zip or .rar archives of those. This file "
+        "does not look like any of those."
     )
 
 
 #: Files that are laid out as a PDF first, and then read like one.
 RENDERED_MEDIA_TYPES = frozenset(
-    {PPTX_MEDIA_TYPE, PPT_MEDIA_TYPE, NOTEBOOK_MEDIA_TYPE, HTML_MEDIA_TYPE}
+    {
+        PPTX_MEDIA_TYPE,
+        PPT_MEDIA_TYPE,
+        NOTEBOOK_MEDIA_TYPE,
+        HTML_MEDIA_TYPE,
+        DOCX_MEDIA_TYPE,
+        TEXT_MEDIA_TYPE,
+    }
 )
+#: Renderers that need the file's own name: a stored blob has none, and a text
+#: file is laid out by what it is called (Markdown, data or code).
+_NAMED_RENDERERS = frozenset({DOCX_MEDIA_TYPE, TEXT_MEDIA_TYPE})
 _RENDERERS = {
     PPTX_MEDIA_TYPE: (render_pptx_to_pdf, "python-pptx+pymupdf"),
     PPT_MEDIA_TYPE: (render_ppt_to_pdf, "olefile+pymupdf"),
     NOTEBOOK_MEDIA_TYPE: (render_notebook_to_pdf, "notebook+pymupdf"),
     HTML_MEDIA_TYPE: (render_html_to_pdf, "html+pymupdf"),
+    DOCX_MEDIA_TYPE: (render_docx_to_pdf, "docx+pymupdf"),
+    TEXT_MEDIA_TYPE: (render_text_to_pdf, "text+pymupdf"),
 }
 
 
@@ -233,7 +258,8 @@ def _extract_presentation(
     document; ``/documents/{id}/file`` serves it in place of the original.
     """
     render, extractor = _RENDERERS[document.media_type]
-    deck = render(source_path, max_slides=settings.max_pdf_pages)
+    named = {"name": document.original_filename} if document.media_type in _NAMED_RENDERERS else {}
+    deck = render(source_path, max_slides=settings.max_pdf_pages, **named)
     rendered_key = blobs.put_asset(f"{document.id}/rendered.pdf", deck.pdf, "application/pdf")
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=True) as handle:
         handle.write(deck.pdf)

@@ -67,6 +67,21 @@ def list_folders(context: ContextDep, user: UserDep, folders: LocalFoldersDep) -
     return LocalFoldersOut(available=True, links=[_out(link) for link in folders.links(user.id)])
 
 
+def _folder_of(
+    folders: LocalFoldersDep, user_id: str, course_id: str, folder_id: str
+) -> str | None:
+    """The course folder asked for, if it is this user's and in this course."""
+    if not folder_id:
+        return None
+    from app.storage.repositories import FolderRepository, NotFoundError
+
+    try:
+        folder = FolderRepository(folders.session).get(user_id, folder_id)
+    except NotFoundError:
+        return None
+    return folder.id if folder.course_id == course_id else None
+
+
 @router.post("", response_model=LocalFolderLinkOut, status_code=status.HTTP_201_CREATED)
 def link_folder(
     body: LocalFolderLinkIn, context: ContextDep, user: UserDep, folders: LocalFoldersDep
@@ -84,6 +99,8 @@ def link_folder(
         path=str(resolved),
         recursive=body.recursive,
         read_media=body.read_media,
+        kind=body.kind,
+        folder_id=_folder_of(folders, user.id, body.course_id, body.folder_id),
     )
     folders.session.commit()  # the scan thread must see the row
     factory = _reader_factory(context, user.id, body.read_media)

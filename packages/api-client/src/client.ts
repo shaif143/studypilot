@@ -65,6 +65,7 @@ import type {
   Topic,
   TranscriptStatus,
   UserSettings,
+  WritingSamples,
 } from '@studypilot/shared';
 
 import { ApiError, NetworkError } from './errors';
@@ -170,9 +171,7 @@ export class StudyPilotClient {
       });
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
-      throw new NetworkError(
-        'Could not reach the StudyPilot backend. Check that it is running.',
-      );
+      throw new NetworkError('Could not reach the StudyPilot backend. Check that it is running.');
     }
 
     if (response.status === 204) return undefined as T;
@@ -236,11 +235,7 @@ export class StudyPilotClient {
     try {
       return await this.request<AuthStatus>('/api/auth/status');
     } catch (error) {
-      if (
-        this.platform.kind === 'desktop' &&
-        error instanceof ApiError &&
-        error.isNotFound
-      ) {
+      if (this.platform.kind === 'desktop' && error instanceof ApiError && error.isNotFound) {
         return {
           authenticated: true,
           requires_authentication: false,
@@ -267,8 +262,7 @@ export class StudyPilotClient {
 
   logout = () => this.request<void>('/api/auth/logout', { method: 'POST' });
 
-  logoutEverywhere = () =>
-    this.request<void>('/api/auth/logout-everywhere', { method: 'POST' });
+  logoutEverywhere = () => this.request<void>('/api/auth/logout-everywhere', { method: 'POST' });
 
   changePassword = (currentPassword: string, newPassword: string) =>
     this.request<void>('/api/auth/change-password', {
@@ -288,8 +282,7 @@ export class StudyPilotClient {
     this.request<Course>('/api/courses', { method: 'POST', body: input });
   updateCourse = (id: string, patch: Partial<CourseInput> & { archived?: boolean }) =>
     this.request<Course>(`/api/courses/${id}`, { method: 'PATCH', body: patch });
-  deleteCourse = (id: string) =>
-    this.request<void>(`/api/courses/${id}`, { method: 'DELETE' });
+  deleteCourse = (id: string) => this.request<void>(`/api/courses/${id}`, { method: 'DELETE' });
   courseTopics = (id: string) => this.request<Topic[]>(`/api/courses/${id}/topics`);
   conceptMap = (courseId: string) =>
     this.request<ConceptMap>(`/api/courses/${courseId}/concept-map`);
@@ -330,11 +323,12 @@ export class StudyPilotClient {
   uploadArchive = (
     courseId: string,
     file: File,
-    options: { kind?: string; allowCloud?: boolean; signal?: AbortSignal } = {},
+    options: { kind?: string; allowCloud?: boolean; signal?: AbortSignal; folderId?: string } = {},
   ) => {
     const form = new FormData();
     form.append('file', file);
     if (options.kind) form.append('kind', options.kind);
+    if (options.folderId) form.append('folder_id', options.folderId);
     if (options.allowCloud) form.append('allow_cloud', 'true');
     return this.request<ArchiveUploadResult>(`/api/courses/${courseId}/documents/archive`, {
       method: 'POST',
@@ -346,10 +340,8 @@ export class StudyPilotClient {
   /** Say what a document is: a lecture, a past exam paper, an assignment, a textbook. */
   setDocumentKind = (id: string, kind: string) =>
     this.request<DocumentSummary>(`/api/documents/${id}`, { method: 'PATCH', body: { kind } });
-  deleteDocument = (id: string) =>
-    this.request<void>(`/api/documents/${id}`, { method: 'DELETE' });
-  pages = (documentId: string) =>
-    this.request<PageSummary[]>(`/api/documents/${documentId}/pages`);
+  deleteDocument = (id: string) => this.request<void>(`/api/documents/${id}`, { method: 'DELETE' });
+  pages = (documentId: string) => this.request<PageSummary[]>(`/api/documents/${documentId}/pages`);
   page = (documentId: string, pageNumber: number) =>
     this.request<PageDetail>(`/api/documents/${documentId}/pages/${pageNumber}`);
   documentTopics = (documentId: string) =>
@@ -471,8 +463,7 @@ export class StudyPilotClient {
       body: { reference },
     });
 
-  sessions = (limit = 20) =>
-    this.request<LearningSession[]>('/api/sessions', { query: { limit } });
+  sessions = (limit = 20) => this.request<LearningSession[]>('/api/sessions', { query: { limit } });
   session = (id: string) => this.request<LearningSession>(`/api/sessions/${id}`);
   resumeSession = (documentId: string) =>
     this.request<LearningSession>('/api/sessions/resume', {
@@ -488,10 +479,8 @@ export class StudyPilotClient {
       slides_since_checkpoint?: number;
     },
   ) => this.request<LearningSession>(`/api/sessions/${id}`, { method: 'PATCH', body: patch });
-  messages = (sessionId: string) =>
-    this.request<Message[]>(`/api/sessions/${sessionId}/messages`);
-  deleteSession = (id: string) =>
-    this.request<void>(`/api/sessions/${id}`, { method: 'DELETE' });
+  messages = (sessionId: string) => this.request<Message[]>(`/api/sessions/${sessionId}/messages`);
+  deleteSession = (id: string) => this.request<void>(`/api/sessions/${id}`, { method: 'DELETE' });
 
   // --- assessment ------------------------------------------------------
   generateAssessment = (request: QuizGenerateRequest) =>
@@ -585,6 +574,16 @@ export class StudyPilotClient {
     this.request<TranscriptStatus>(`/api/documents/${documentId}/transcript`, {
       method: 'DELETE',
     });
+  // --- the student's own writing ------------------------------------------
+  writingSamples = () => this.request<WritingSamples>('/api/writing-samples');
+  addWritingSample = (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return this.request<WritingSamples>('/api/writing-samples', { method: 'POST', form });
+  };
+  removeWritingSample = (id: string) =>
+    this.request<WritingSamples>(`/api/writing-samples/${id}`, { method: 'DELETE' });
+
   slideNote = (documentId: string, page: number) =>
     this.request<SlideNote>(`/api/documents/${documentId}/pages/${page}/note`);
   slideNotes = (query: { course_id?: string; document_id?: string } = {}) =>
@@ -596,8 +595,7 @@ export class StudyPilotClient {
     });
 
   // --- folders -------------------------------------------------------------
-  folders = (courseId: string) =>
-    this.request<CourseFolder[]>(`/api/courses/${courseId}/folders`);
+  folders = (courseId: string) => this.request<CourseFolder[]>(`/api/courses/${courseId}/folders`);
   createFolder = (courseId: string, name: string, section: CourseFolder['section']) =>
     this.request<CourseFolder[]>(`/api/courses/${courseId}/folders`, {
       method: 'POST',

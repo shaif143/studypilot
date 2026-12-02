@@ -29,7 +29,7 @@ def build_zip(pdf: bytes) -> bytes:
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("Week 1/lecture.pdf", pdf)
         archive.writestr("Week 1/deck.pptx", deck.read_bytes())
-        archive.writestr("Week 1/readme.txt", "not a lecture")
+        archive.writestr("Week 1/readme.pages", "not a lecture")
         archive.writestr("Week 1/figure.png", b"\x89PNG not really")
         archive.writestr("Week 1/more.zip", b"PK\x03\x04 nested")
         archive.writestr("__MACOSX/Week 1/._lecture.pdf", b"finder junk")
@@ -50,7 +50,7 @@ def test_a_zip_yields_its_readable_members_and_names_the_rest(sample_pdf_bytes: 
     assert unpacked.members[0].data == sample_pdf_bytes
     reasons = {s.path: s.reason for s in unpacked.skipped}
     assert "inside an archive" in reasons["Week 1/more.zip"]
-    assert reasons["Week 1/readme.txt"] == "Not a supported type."
+    assert reasons["Week 1/readme.pages"] == "Not a supported type."
     assert reasons["../escape.pdf"] == "Unsafe path inside the archive."
     assert not any("DS_Store" in path or "__MACOSX" in path for path in reasons)
 
@@ -94,7 +94,7 @@ def test_uploading_a_zip_indexes_each_member_as_its_own_document(
     assert by_path["Week 1/lecture.pdf"]["status"] == "indexed"
     assert by_path["Week 1/lecture.pdf"]["result"]["document"]["title"] == "lecture"
     assert by_path["Week 1/deck.pptx"]["status"] == "indexed"
-    assert by_path["Week 1/readme.txt"]["status"] == "skipped"
+    assert by_path["Week 1/readme.pages"]["status"] == "skipped"
     assert by_path["../escape.pdf"]["status"] == "skipped"
     titles = {d["title"] for d in client.get("/api/documents").json()}
     assert titles == {"lecture", "deck"}

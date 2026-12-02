@@ -166,6 +166,12 @@ def start_council(
             doc_id for doc_id, doc in in_course.items() if doc.kind in {"lecture", "textbook"}
         ]
 
+    # The assignment's own files are always among the references: they are read
+    # in full as well, and what does not fit there can still be found and cited.
+    for document in council.assignment_files(documents, user.id, brief):
+        if document.id not in references:
+            references.append(document.id)
+
     run = runs.create(
         user_id=user.id,
         course_id=brief.course_id,

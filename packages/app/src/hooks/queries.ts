@@ -67,6 +67,7 @@ import type {
   TranscriptStatus,
   UploadResult,
   UserSettings,
+  WritingSamples,
 } from '@studypilot/shared';
 import {
   useMutation,
@@ -129,12 +130,7 @@ export const keys = {
 };
 
 /** Anything that changes as a side effect of studying. */
-const PROGRESS_KEYS = [
-  keys.dashboard,
-  ['mastery'],
-  ['recommendations'],
-  ['flashcards'],
-] as const;
+const PROGRESS_KEYS = [keys.dashboard, ['mastery'], ['recommendations'], ['flashcards']] as const;
 
 /**
  * Drop everything the previous session cached and re-read the auth status.
@@ -366,10 +362,17 @@ export function useUploadArchive() {
   return useMutation<
     ArchiveUploadResult,
     Error,
-    { courseId: string; file: File; kind?: string; allowCloud?: boolean; signal?: AbortSignal }
+    {
+      courseId: string;
+      file: File;
+      kind?: string;
+      allowCloud?: boolean;
+      signal?: AbortSignal;
+      folderId?: string;
+    }
   >({
-    mutationFn: ({ courseId, file, kind, allowCloud, signal }) =>
-      client.uploadArchive(courseId, file, { kind, allowCloud, signal }),
+    mutationFn: ({ courseId, file, kind, allowCloud, signal, folderId }) =>
+      client.uploadArchive(courseId, file, { kind, allowCloud, signal, folderId }),
     onSuccess: (_result, variables) => {
       void queryClient.invalidateQueries({ queryKey: keys.documents(variables.courseId) });
       void queryClient.invalidateQueries({ queryKey: keys.documents(undefined) });
@@ -901,7 +904,6 @@ export function describeError(error: unknown): string {
 
 export type { UseQueryOptions };
 
-
 // --- assignment guides ------------------------------------------------------
 export function useAssignments(courseId: string | undefined) {
   const client = useClient();
@@ -994,11 +996,13 @@ export function useSetStepApproval(courseId: string) {
   });
 }
 
-
 // --- provider keys (desktop) --------------------------------------------------
 export function useProviderKeys() {
   const client = useClient();
-  return useQuery<ProviderKeys>({ queryKey: keys.providerKeys, queryFn: () => client.providerKeys() });
+  return useQuery<ProviderKeys>({
+    queryKey: keys.providerKeys,
+    queryFn: () => client.providerKeys(),
+  });
 }
 
 export function useSetProviderKey() {
@@ -1026,7 +1030,6 @@ export function useDeleteProviderKey() {
     },
   });
 }
-
 
 // --- Google Drive --------------------------------------------------------------
 export function useGoogleDrive(options: { refetchInterval?: number | false } = {}) {
@@ -1106,7 +1109,6 @@ export function useUnlinkDriveFolder() {
     onSuccess: (status) => queryClient.setQueryData(keys.googleDrive, status),
   });
 }
-
 
 // --- folders on this Mac ------------------------------------------------------------
 /** Everything a finished scan changes: documents, topics, maps, the counts. */
@@ -1396,6 +1398,34 @@ export function useFolders(courseId: string | undefined) {
 }
 
 /** Create, rename and delete folders; each answers with the course's folders as they now are. */
+const WRITING_SAMPLES_KEY = ['writing-samples'] as const;
+
+/** What the student has given as examples of how they write. */
+export function useWritingSamples() {
+  const client = useClient();
+  return useQuery<WritingSamples>({
+    queryKey: WRITING_SAMPLES_KEY,
+    queryFn: () => client.writingSamples(),
+  });
+}
+
+/** Adding and removing writing samples; each answers with the whole list. */
+export function useWritingSampleActions() {
+  const client = useClient();
+  const queryClient = useQueryClient();
+  const settle = (samples: WritingSamples) =>
+    queryClient.setQueryData(WRITING_SAMPLES_KEY, samples);
+  const add = useMutation<WritingSamples, Error, File>({
+    mutationFn: (file) => client.addWritingSample(file),
+    onSuccess: settle,
+  });
+  const remove = useMutation<WritingSamples, Error, string>({
+    mutationFn: (id) => client.removeWritingSample(id),
+    onSuccess: settle,
+  });
+  return { add, remove };
+}
+
 export function useFolderActions(courseId: string) {
   const client = useClient();
   const queryClient = useQueryClient();
@@ -1456,11 +1486,7 @@ export function useCouncil(documentId: string | undefined, allowCloud: boolean) 
 export function useStartCouncil(documentId: string, allowCloud: boolean) {
   const client = useClient();
   const queryClient = useQueryClient();
-  return useMutation<
-    CouncilState,
-    Error,
-    { kind: 'guide' | 'solution' } & CouncilStartRequest
-  >({
+  return useMutation<CouncilState, Error, { kind: 'guide' | 'solution' } & CouncilStartRequest>({
     mutationFn: ({ kind, ...body }) => client.startCouncil(documentId, kind, body),
     onSuccess: (state) =>
       queryClient.setQueryData([...keys.council(documentId), allowCloud], state),

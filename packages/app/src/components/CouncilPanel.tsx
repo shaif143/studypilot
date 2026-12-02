@@ -22,12 +22,22 @@ import type {
   CourseFolder,
   DocumentSummary,
 } from '@studypilot/shared';
-import { Badge, Button, Callout, Card, SectionHeading, Spinner, Tabs, type Tone } from '@studypilot/ui';
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  SectionHeading,
+  Spinner,
+  Tabs,
+  type Tone,
+} from '@studypilot/ui';
 import {
   AlertTriangle,
   Check,
   CircleSlash,
   Download,
+  FileText,
   Folder,
   Gavel,
   ListOrdered,
@@ -48,7 +58,9 @@ import {
   useSettings,
   useStartCouncil,
   useStopCouncil,
+  useWritingSamples,
 } from '../hooks/queries';
+import { filesOfBrief } from './AssignmentFiles';
 import { GroundedAnswer } from './GroundedAnswer';
 
 type Kind = 'guide' | 'solution';
@@ -80,13 +92,7 @@ const ISSUE_STATUS: Record<string, { tone: Tone; label: (issue: CouncilIssue) =>
 const isBusy = (run: CouncilRun | null | undefined) =>
   Boolean(run && (run.status === 'queued' || run.status === 'running'));
 
-export function CouncilPanel({
-  courseId,
-  brief,
-}: {
-  courseId: string;
-  brief: DocumentSummary;
-}) {
+export function CouncilPanel({ courseId, brief }: { courseId: string; brief: DocumentSummary }) {
   const settings = useSettings();
   const allowCloud = Boolean(settings.data?.allow_cloud_processing);
   const council = useCouncil(brief.id, allowCloud);
@@ -105,16 +111,27 @@ export function CouncilPanel({
   const busy = isBusy(guide) || isBusy(solution);
   const guideDone = guide?.status === 'done';
 
-  // What may be a reference: anything readable in the course except the brief itself.
-  const candidates = useMemo(
+  // The assignment's own files are always read, in full; they are not a choice.
+  const ownFiles = useMemo(
     () =>
-      (documents.data ?? []).filter(
-        (document) =>
-          document.id !== brief.id &&
-          (document.status === 'indexed' || document.status === 'partial'),
+      filesOfBrief(documents.data, brief).filter(
+        (document) => document.status === 'indexed' || document.status === 'partial',
       ),
-    [brief.id, documents.data],
+    [brief, documents.data],
   );
+  const samples = useWritingSamples();
+  const sampleCount = samples.data?.samples.length ?? 0;
+  // What may be a reference: anything else readable in the course except the brief itself.
+  const candidates = useMemo(() => {
+    const own = new Set(ownFiles.map((document) => document.id));
+    return (documents.data ?? []).filter(
+      (document) =>
+        document.id !== brief.id &&
+        !own.has(document.id) &&
+        document.kind !== 'assignment_file' &&
+        (document.status === 'indexed' || document.status === 'partial'),
+    );
+  }, [brief.id, documents.data, ownFiles]);
   // Until the student chooses, the references are what was used last time, or every lecture.
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   const selection = useMemo(() => {
@@ -177,6 +194,28 @@ export function CouncilPanel({
         disabled={busy}
         onChange={setChosen}
       />
+
+      <ul
+        aria-label="What is read, and how it is written"
+        className="mt-3 list-none space-y-1 !pl-0 text-[0.75rem] text-[var(--text-secondary)]"
+      >
+        <li className="flex items-start gap-2">
+          <FileText size={13} className="mt-0.5 shrink-0" />
+          <span>
+            {ownFiles.length > 0
+              ? `Read in full: the brief and the ${ownFiles.length} file${ownFiles.length === 1 ? '' : 's'} of this assignment.`
+              : 'Read in full: the brief. Add the files that came with it above, and they are read too.'}
+          </span>
+        </li>
+        <li className="flex items-start gap-2">
+          <PenLine size={13} className="mt-0.5 shrink-0" />
+          <span>
+            {sampleCount > 0
+              ? `The finished work is written in your style, from your ${sampleCount} writing sample${sampleCount === 1 ? '' : 's'}.`
+              : 'Add a sample under “Your writing style” to have the finished work written the way you write.'}
+          </span>
+        </li>
+      </ul>
 
       <div className="mt-4 grid grid-cols-1 gap-2 @2xl:grid-cols-2">
         <StepButton
@@ -263,7 +302,10 @@ function Seats({
     );
   }
   return (
-    <ul className="mt-3 grid grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-4" aria-label="Models">
+    <ul
+      className="mt-3 grid grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-4"
+      aria-label="Models"
+    >
       {seats.map((seat) => {
         const takingPart = seat.ready && !leftOut.has(seat.key);
         return (
@@ -335,7 +377,11 @@ function ReferencePicker({
     }
     const named = folders
       .filter((folder) => byFolder.has(folder.id))
-      .map((folder) => ({ id: folder.id, name: folder.name, items: byFolder.get(folder.id) ?? [] }));
+      .map((folder) => ({
+        id: folder.id,
+        name: folder.name,
+        items: byFolder.get(folder.id) ?? [],
+      }));
     const loose = byFolder.get('') ?? [];
     return loose.length > 0
       ? [...named, { id: '', name: named.length > 0 ? 'Not in a folder' : '', items: loose }]
@@ -388,7 +434,12 @@ function ReferencePicker({
                   type="button"
                   disabled={disabled}
                   className="font-medium text-[var(--text-accent)] disabled:opacity-50"
-                  onClick={() => toggle(documents.map((d) => d.id), true)}
+                  onClick={() =>
+                    toggle(
+                      documents.map((d) => d.id),
+                      true,
+                    )
+                  }
                 >
                   Select all
                 </button>
@@ -396,7 +447,12 @@ function ReferencePicker({
                   type="button"
                   disabled={disabled}
                   className="font-medium text-[var(--text-accent)] disabled:opacity-50"
-                  onClick={() => toggle(documents.map((d) => d.id), false)}
+                  onClick={() =>
+                    toggle(
+                      documents.map((d) => d.id),
+                      false,
+                    )
+                  }
                 >
                   Clear
                 </button>
@@ -414,7 +470,8 @@ function ReferencePicker({
                             className="accent-[var(--color-accent-600)]"
                             checked={picked === ids.length}
                             ref={(element) => {
-                              if (element) element.indeterminate = picked > 0 && picked < ids.length;
+                              if (element)
+                                element.indeterminate = picked > 0 && picked < ids.length;
                             }}
                             onChange={(event) => toggle(ids, event.target.checked)}
                           />
@@ -617,16 +674,14 @@ function RunView({ run, title }: { run: CouncilRun; title: string }) {
             />
           </article>
           <p className="text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
-            Written by AI models. Agreement between them is not proof: models can share a
-            mistake, so check the work yourself. Check your module's rules on using AI before
-            you submit anything based on this.
+            Written by AI models. Agreement between them is not proof: models can share a mistake,
+            so check the work yourself. Check your module's rules on using AI before you submit
+            anything based on this.
           </p>
         </>
       ) : null}
 
-      {run.events.length > 0 || busy ? (
-        <Discussion run={run} issues={issues} busy={busy} />
-      ) : null}
+      {run.events.length > 0 || busy ? <Discussion run={run} issues={issues} busy={busy} /> : null}
     </div>
   );
 }
@@ -914,7 +969,9 @@ function IssueCard({ issue }: { issue: CouncilIssue }) {
       <Line label="Its fix" text={issue.fix} />
       {issue.response ? (
         <Line
-          label={issue.status === 'accepted' ? `${issue.author} accepted` : `${issue.author} answered`}
+          label={
+            issue.status === 'accepted' ? `${issue.author} accepted` : `${issue.author} answered`
+          }
           text={issue.response}
         />
       ) : null}

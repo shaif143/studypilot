@@ -30,7 +30,7 @@ def course_folder(tmp_path: Path, sample_pdf_bytes: bytes) -> Path:
     (root / "L2").mkdir()
     (root / "L1" / "lecture.pdf").write_bytes(sample_pdf_bytes)
     shutil.copy(FIXTURES / "sample-lecture-cnn.pptx", root / "L2" / "deck.pptx")
-    (root / "L2" / "notes.txt").write_text("not indexed")
+    (root / "L2" / "notes.pages").write_text("not indexed")
     (root / ".DS_Store").write_bytes(b"junk")
     (root / "L1" / "figure.png").write_bytes(b"\x89PNG not really")
     return root
@@ -51,7 +51,7 @@ def test_linking_a_folder_indexes_its_files_in_place(
     link = _link(client, course, course_folder)
     assert link["path"] == str(course_folder.resolve())
     assert link["scan"]["state"] == "done"
-    # Two documents, the image skipped (no consent for a model), the text file ignored.
+    # Two documents, the image skipped (no consent for a model), the Pages file ignored.
     assert link["scan"]["counts"] == {"indexed": 2, "skipped": 1}
     assert link["last_summary"] == link["scan"]["counts"]
 
@@ -188,7 +188,7 @@ def test_hosted_mode_has_no_folders(hosted: TestClient):
 def test_hidden_and_unreadable_entries_are_left_out(course_folder: Path):
     files = local_folders.list_files(course_folder, recursive=True)
     names = [f.relative for f in files]
-    assert ".DS_Store" not in names and "L2/notes.txt" not in names
+    assert ".DS_Store" not in names and "L2/notes.pages" not in names
     assert names == ["L1/figure.png", "L1/lecture.pdf", "L2/deck.pptx"]
     assert [f.relative for f in local_folders.list_files(course_folder, recursive=False)] == []
 

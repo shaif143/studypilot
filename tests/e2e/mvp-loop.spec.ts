@@ -122,7 +122,7 @@ test('a PowerPoint deck, the concept map and the assignment coach are all wired'
   // Let the screen finish its first load: choosing a file into an input the
   // next render replaces is how this step was flaky.
   await expect(page.getByText('No assignment briefs yet')).toBeVisible();
-  await page.locator('input[type="file"]').setInputFiles(BRIEF);
+  await page.getByLabel('The assignment brief').setInputFiles(BRIEF);
   const uploadBrief = page.getByRole('button', { name: 'Upload brief' });
   await expect(uploadBrief).toBeEnabled();
   await uploadBrief.click();
@@ -151,9 +151,9 @@ test('a PowerPoint deck, the concept map and the assignment coach are all wired'
   await page.getByRole('textbox', { name: 'Folder name' }).fill('Coursework 1');
   await page.getByRole('button', { name: 'Create folder' }).click();
   await expect(page.getByRole('heading', { name: 'Coursework 1' })).toBeVisible();
-  await expect(page.getByText('Empty. Open a brief and choose this folder for it.')).toBeVisible();
+  await expect(page.getByText(/^Empty\. Add the assignment's files here/)).toBeVisible();
   await page.getByRole('combobox', { name: /^Folder for / }).selectOption({ label: 'Coursework 1' });
-  await expect(page.getByText('Empty. Open a brief and choose this folder for it.')).toHaveCount(0);
+  await expect(page.getByText(/^Empty\. Add the assignment's files here/)).toHaveCount(0);
   await expect(page.getByText('1 file', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Draft a coaching plan' }).click();
@@ -177,13 +177,13 @@ test('a PowerPoint deck, the concept map and the assignment coach are all wired'
 test('a whole folder is uploaded at once and Google Drive is offered, not faked', async ({
   page,
 }) => {
-  // --- a folder: two lectures taken, a stray text file reported ----------------
+  // --- a folder: two lectures taken, a file nobody reads reported ---------------
   const folder = mkdtempSync(join(tmpdir(), 'studypilot-folder-'));
   const week1 = join(folder, 'week-1.pdf');
   const week2 = join(folder, 'week-2.pdf');
   copyFileSync(LECTURE, week1);
   copyFileSync(LECTURE, week2);
-  writeFileSync(join(folder, 'notes.txt'), 'not a lecture');
+  writeFileSync(join(folder, 'notes.pages'), 'not a lecture');
 
   // A course of its own, so the spec also runs on an empty installation.
   await page.goto('/courses');
@@ -196,7 +196,7 @@ test('a whole folder is uploaded at once and Google Drive is offered, not faked'
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
   await page.getByLabel('Choose a folder').setInputFiles(folder);
   await expect(page.getByText('2 files,')).toBeVisible();
-  await expect(page.getByText('notes.txt')).toBeVisible();
+  await expect(page.getByText('notes.pages')).toBeVisible();
   await expect(page.getByText('Not a supported type.')).toBeVisible();
   // Both go into the new course; only the chooser needs telling when there
   // is more than one course.

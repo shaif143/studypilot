@@ -31,6 +31,7 @@ from app.api.deps import (
     TranscriptsDep,
     UserDep,
     UsersDep,
+    WritingSamplesDep,
     require_token,
 )
 from app.api.schemas import (
@@ -60,6 +61,7 @@ def export_data(
     guides: SlideGuidesDep,
     transcripts: TranscriptsDep,
     slide_notes: SlideNotesDep,
+    writing_samples: WritingSamplesDep,
     exam_profiles: ExamProfilesDep,
     assistant: AssistantDep,
 ) -> ExportResponse:
@@ -152,6 +154,10 @@ def export_data(
         slide_notes=[
             {column.name: getattr(row, column.name) for column in row.__table__.columns}
             for row in slide_notes.list(user.id)
+        ],
+        writing_samples=[
+            {column.name: getattr(row, column.name) for column in row.__table__.columns}
+            for row in writing_samples.list(user.id)
         ],
         exam_profiles=[
             {column.name: getattr(row, column.name) for column in row.__table__.columns}

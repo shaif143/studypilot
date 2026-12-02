@@ -636,6 +636,8 @@ class ExportResponse(BaseModel):
     #: Teaching slides written for pages of the user's lectures.
     slide_guides: list[dict[str, Any]] = Field(default_factory=list)
     lecture_transcripts: list[dict[str, Any]] = Field(default_factory=list)
+    #: The user's own writing, kept as examples of their style.
+    writing_samples: list[dict[str, Any]] = Field(default_factory=list)
     slide_notes: list[dict[str, Any]] = Field(default_factory=list)
     exam_profiles: list[dict[str, Any]] = Field(default_factory=list)
     #: Projects of the Claude chat, with the names of their files.
@@ -885,6 +887,22 @@ class LocalFolderScanOut(BaseModel):
     error: str = ""
 
 
+class WritingSampleOut(BaseModel):
+    """Something the student wrote, kept as an example of their style."""
+
+    id: str
+    filename: str
+    word_count: int
+    #: Its opening words, so the student can see which file this is.
+    preview: str = ""
+    created_at: datetime | None = None
+
+
+class WritingSamplesOut(BaseModel):
+    samples: list[WritingSampleOut] = Field(default_factory=list)
+    max_samples: int = 5
+
+
 class LocalFolderLinkOut(BaseModel):
     model_config = ORM
 
@@ -895,6 +913,10 @@ class LocalFolderLinkOut(BaseModel):
     read_media: bool
     last_scanned_at: datetime | None
     last_summary: dict[str, Any]
+    #: "assignment_file" for a folder linked to an assignment; empty or "lecture" otherwise.
+    kind: str | None = None
+    #: The course folder its files are filed in, if any.
+    folder_id: str | None = None
     #: Present while a scan is in progress or just finished.
     scan: LocalFolderScanOut | None = None
 
@@ -907,6 +929,10 @@ class LocalFolderLinkIn(BaseModel):
     read_media: bool = False
     #: Run the first scan before answering (tests); otherwise in the background.
     wait: bool = False
+    #: What its files are: lectures (the default), or the files of an assignment.
+    kind: Literal["lecture", "assignment_file"] = "lecture"
+    #: The course folder to file them in: an assignment's folder.
+    folder_id: str = ""
 
 
 class LocalFoldersOut(BaseModel):
@@ -1080,7 +1106,9 @@ class ExamAnalyseRequest(BaseModel):
 
 
 class DocumentUpdate(BaseModel):
-    kind: Literal["lecture", "past_paper", "assignment", "textbook"] | None = None
+    kind: Literal["lecture", "past_paper", "assignment", "textbook", "assignment_file"] | None = (
+        None
+    )
     #: The folder to file it in; an empty string takes it out of its folder.
     folder_id: str | None = None
 

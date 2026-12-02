@@ -7,12 +7,23 @@
  * here, from the name and declared type; the backend checks the bytes.
  */
 
-const SUPPORTED = /\.(pdf|pptx?|ipynb|html?|png|jpe?g|webp|gif|bmp|tiff?|wav|mp3|m4a|zip|rar)$/i;
+/** Text, code and data files: read as written, laid out as pages. */
+const TEXT =
+  'txt|text|rst|log|json|ya?ml|xml|toml|ini|cfg|tex|bib|py|m|r|jl|c|h|cpp|hpp|cc|cs|java|kt|' +
+  'swift|go|rs|rb|php|jsx?|tsx?|css|sql|sh|bat|ps1|ino|v|vhd|asm|s|launch|urdf|xacro|srt|vtt|' +
+  'md|markdown|csv|tsv';
+const SUPPORTED = new RegExp(
+  `\\.(pdf|pptx?|docx|ipynb|html?|png|jpe?g|webp|gif|bmp|tiff?|wav|mp3|m4a|zip|rar|${TEXT})$`,
+  'i',
+);
+/** Folders of tools and build output that ride along with a project, never course material. */
+const TOOL_FOLDER =
+  /(^|\/)(node_modules|__pycache__|venv|env|site-packages|dist|build|target|checkpoints|wandb|lightning_logs|\.[^/]+)\//;
 const NEEDS_MODEL = /\.(png|jpe?g|webp|gif|bmp|tiff?|wav|mp3|m4a|zip|rar)$/i;
 const ARCHIVE = /\.(zip|rar)$/i;
 
 export const SUPPORTED_DESCRIPTION =
-  'PDF, PowerPoint (.pptx and .ppt), Jupyter notebooks (.ipynb), HTML pages, PNG/JPEG/WebP/GIF/BMP/TIFF images, WAV/MP3/M4A audio, and .zip or .rar archives of those.';
+  'PDF, PowerPoint (.pptx and .ppt), Word (.docx), Jupyter notebooks (.ipynb), HTML pages, text, Markdown, code and .csv files, PNG/JPEG/WebP/GIF/BMP/TIFF images, WAV/MP3/M4A audio, and .zip or .rar archives of those.';
 
 export const ACCEPT_ATTRIBUTE = [
   'application/pdf',
@@ -23,6 +34,31 @@ export const ACCEPT_ATTRIBUTE = [
   '.ppt',
   'application/x-ipynb+json',
   '.ipynb',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.docx',
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  '.txt',
+  '.md',
+  '.csv',
+  '.tsv',
+  '.py',
+  '.m',
+  '.r',
+  '.c',
+  '.h',
+  '.cpp',
+  '.java',
+  '.js',
+  '.ts',
+  '.json',
+  '.yaml',
+  '.yml',
+  '.xml',
+  '.tex',
+  '.sql',
+  '.sh',
   'text/html',
   '.html',
   '.htm',
@@ -87,6 +123,8 @@ export function partitionFiles(candidates: Iterable<File>): Partition {
     const base = file.name;
     // Finder metadata and other hidden files ride along with any folder.
     if (base.startsWith('.') || base.startsWith('~$')) continue;
+    // So do a project's tools: thousands of files that are nobody's coursework.
+    if (TOOL_FOLDER.test(path)) continue;
     if (seen.has(path)) continue;
     seen.add(path);
     if (file.size === 0) {

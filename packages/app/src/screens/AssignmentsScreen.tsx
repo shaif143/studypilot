@@ -12,6 +12,8 @@ import type {
   AssignmentPlan,
   AttemptReview,
   Citation,
+  CourseFolder,
+  DocumentSummary,
   PlanCitation,
   PlanStep,
 } from '@studypilot/shared';
@@ -47,6 +49,12 @@ import { useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { ErrorPanel, PageBody, PageHeader } from '../components/AppShell';
+import {
+  AssignmentFiles,
+  WritingStyleCard,
+  filesInFolder,
+  useFolderAddFiles,
+} from '../components/AssignmentFiles';
 import { CouncilPanel } from '../components/CouncilPanel';
 import { FolderHeading, MoveToFolder, NewFolderButton, groupByFolder } from '../components/Folders';
 import { GroundedAnswer } from '../components/GroundedAnswer';
@@ -57,8 +65,10 @@ import {
   useCheckAttempt,
   useCourse,
   useDeleteDocument,
+  useDocuments,
   useDraftAssignmentPlan,
   useFolders,
+  useSetDocumentKind,
   useSetStepApproval,
   useSettings,
   useUploadDocument,
@@ -69,6 +79,14 @@ const ACCEPT = [
   '.pdf',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   '.pptx',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.docx',
+  'text/html',
+  '.html',
+  '.htm',
+  '.ipynb',
+  '.txt',
+  '.md',
   'image/png',
   'image/jpeg',
   'image/webp',
@@ -92,6 +110,7 @@ export function AssignmentsScreen() {
   const assignments = useAssignments(courseId);
   const [selected, setSelected] = useState<string | null>(null);
   const folders = useFolders(courseId);
+  const documents = useDocuments(courseId);
   const filed = groupByFolder(
     (assignments.data ?? []).map((a) => ({ ...a, folder_id: a.document.folder_id })),
     folders.data ?? [],
@@ -130,8 +149,9 @@ export function AssignmentsScreen() {
           />
         ) : null}
 
-        <div className="grid grid-cols-1 gap-4 @5xl:grid-cols-[280px_1fr]">
-          <div className="space-y-3">
+        {/* minmax(0, …): a wide code block in an answer scrolls in its own box, not the page. */}
+        <div className="grid grid-cols-1 gap-4 @5xl:grid-cols-[280px_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-3">
             <UploadBrief courseId={courseId} onUploaded={(id) => setSelected(id)} />
             {assignments.isPending ? (
               <Skeleton className="h-24" />
@@ -139,20 +159,15 @@ export function AssignmentsScreen() {
               <Card>
                 <SectionHeading title="Briefs" />
                 {filed.groups.map(({ folder, items }) => (
-                  <div key={folder.id} className="mt-2">
-                    <FolderHeading folder={folder} count={items.length} />
-                    {items.length === 0 ? (
-                      <p className="px-2 pb-1 text-[0.75rem] text-[var(--text-muted)]">
-                        Empty. Open a brief and choose this folder for it.
-                      </p>
-                    ) : (
-                      <BriefList
-                        items={items}
-                        currentId={current?.document.id}
-                        onSelect={setSelected}
-                      />
-                    )}
-                  </div>
+                  <FolderGroup
+                    key={folder.id}
+                    courseId={courseId}
+                    folder={folder}
+                    briefs={items}
+                    files={filesInFolder(documents.data, folder.id)}
+                    currentId={current?.document.id}
+                    onSelect={setSelected}
+                  />
                 ))}
                 {filed.loose.length > 0 ? (
                   <div className="mt-2">
@@ -170,24 +185,115 @@ export function AssignmentsScreen() {
                 ) : null}
               </Card>
             ) : null}
+            <WritingStyleCard />
           </div>
 
-          <div>
+          <div className="min-w-0">
             {assignments.isPending ? (
               <Skeleton className="h-64" />
             ) : !current ? (
               <EmptyState
                 icon={<ClipboardList size={22} />}
                 title="No assignment briefs yet"
-                description="Upload the brief — a PDF, a photo of it, or a recording of the lecturer explaining it — and StudyPilot will draft a guide that points to your lecture slides at every step."
+                description="Upload the brief (a PDF, a Word file, a photo of it, or a recording of the lecturer explaining it). Then add the files that came with it, and StudyPilot will draft a guide that points to your lecture slides at every step."
               />
             ) : (
-              <AssignmentDetail key={current.document.id} courseId={courseId} assignment={current} />
+              <AssignmentDetail
+                key={current.document.id}
+                courseId={courseId}
+                assignment={current}
+              />
             )}
           </div>
         </div>
       </PageBody>
     </>
+  );
+}
+
+/**
+ * One folder of the assignments list: its briefs, and the files that came with
+ * them. Files can be dropped into a folder before any of them is the brief;
+ * the student then says which one is.
+ */
+function FolderGroup({
+  courseId,
+  folder,
+  briefs,
+  files,
+  currentId,
+  onSelect,
+}: {
+  courseId: string;
+  folder: CourseFolder;
+  briefs: Assignment[];
+  files: DocumentSummary[];
+  currentId: string | undefined;
+  onSelect: (id: string) => void;
+}) {
+  const adding = useFolderAddFiles(courseId, folder);
+  const makeBrief = useSetDocumentKind();
+  const readable = files.filter((file) => file.status === 'indexed' || file.status === 'partial');
+
+  return (
+    <div className="mt-2">
+      <FolderHeading
+        folder={folder}
+        count={briefs.length + files.length}
+        actions={adding.buttons}
+      />
+      {adding.outcome}
+      {briefs.length > 0 ? (
+        <>
+          <BriefList items={briefs} currentId={currentId} onSelect={onSelect} />
+          {files.length > 0 ? (
+            <p className="px-2 pt-1 text-[0.6875rem] text-[var(--text-muted)]">
+              and {files.length} file{files.length === 1 ? '' : 's'} that came with{' '}
+              {briefs.length === 1 ? 'it' : 'them'}
+            </p>
+          ) : null}
+        </>
+      ) : files.length === 0 ? (
+        <p className="px-2 pb-1 text-[0.75rem] text-[var(--text-muted)]">
+          Empty. Add the assignment&apos;s files here, or open a brief and choose this folder for
+          it.
+        </p>
+      ) : (
+        <div className="px-1 pb-1">
+          <p className="px-1 pb-1 text-[0.75rem] font-medium text-[var(--text-primary)]">
+            Which of these is the brief?
+          </p>
+          <ul aria-label={`Files in ${folder.name}`} className="space-y-0.5">
+            {readable.map((file) => (
+              <li key={file.id}>
+                <button
+                  type="button"
+                  title="Use this file as the assignment brief"
+                  disabled={makeBrief.isPending}
+                  onClick={() =>
+                    makeBrief.mutate(
+                      { id: file.id, kind: 'assignment' },
+                      { onSuccess: (document) => onSelect(document.id) },
+                    )
+                  }
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left text-[0.8125rem] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] disabled:opacity-50"
+                >
+                  <FileText size={13} className="shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {file.original_filename || file.title}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {makeBrief.error ? (
+            <p className="px-1 pt-1 text-[0.75rem] text-[var(--signal-danger)]">
+              {describeError(makeBrief.error)}
+            </p>
+          ) : null}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -239,7 +345,13 @@ function PlanBadge({ plan }: { plan: AssignmentPlan }) {
 }
 
 // --- upload ------------------------------------------------------------------
-function UploadBrief({ courseId, onUploaded }: { courseId: string; onUploaded: (id: string) => void }) {
+function UploadBrief({
+  courseId,
+  onUploaded,
+}: {
+  courseId: string;
+  onUploaded: (id: string) => void;
+}) {
   const upload = useUploadDocument();
   const settings = useSettings();
   const allowCloud = Boolean(settings.data?.allow_cloud_processing);
@@ -261,6 +373,7 @@ function UploadBrief({ courseId, onUploaded }: { courseId: string; onUploaded: (
           id={inputId}
           ref={inputRef}
           type="file"
+          aria-label="The assignment brief"
           accept={ACCEPT}
           className="sr-only"
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
@@ -314,7 +427,8 @@ function AssignmentDetail({ courseId, assignment }: { courseId: string; assignme
   const draft = useDraftAssignmentPlan(courseId);
   const plan = assignment.plan;
   const allowCloud = Boolean(settings.data?.allow_cloud_processing);
-  const readable = assignment.document.status === 'indexed' || assignment.document.status === 'partial';
+  const readable =
+    assignment.document.status === 'indexed' || assignment.document.status === 'partial';
 
   return (
     <div className="space-y-4">
@@ -339,9 +453,7 @@ function AssignmentDetail({ courseId, assignment }: { courseId: string; assignme
               loading={draft.isPending}
               disabled={!readable}
               title="One model drafts a plan that coaches you through it step by step, without doing it for you."
-              onClick={() =>
-                draft.mutate({ documentId: assignment.document.id, allowCloud })
-              }
+              onClick={() => draft.mutate({ documentId: assignment.document.id, allowCloud })}
             >
               {plan ? 'Draft the coaching plan again' : 'Draft a coaching plan'}
             </Button>
@@ -356,8 +468,8 @@ function AssignmentDetail({ courseId, assignment }: { courseId: string; assignme
         ) : null}
         {draft.isPending ? (
           <Callout tone="neutral" className="mt-3">
-            Reading the brief, finding the lecture material for each requirement, and drafting
-            the steps. With a cloud model this takes ten to forty seconds.
+            Reading the brief, finding the lecture material for each requirement, and drafting the
+            steps. With a cloud model this takes ten to forty seconds.
           </Callout>
         ) : null}
         {draft.error ? (
@@ -376,6 +488,8 @@ function AssignmentDetail({ courseId, assignment }: { courseId: string; assignme
           <DeleteBrief assignment={assignment} />
         </div>
       </Card>
+
+      <AssignmentFiles courseId={courseId} brief={assignment.document} />
 
       {readable ? <CouncilPanel courseId={courseId} brief={assignment.document} /> : null}
 
@@ -713,8 +827,8 @@ function AttemptChecker({
         </Button>
       </div>
       <p className="mt-1 text-[0.75rem] text-[var(--text-muted)]">
-        Paste what you have done for this step. You get what is wrong and why, with the slide
-        that shows it, and one hint — never the answer. Your attempt stays in your own data.
+        Paste what you have done for this step. You get what is wrong and why, with the slide that
+        shows it, and one hint — never the answer. Your attempt stays in your own data.
       </p>
 
       {reviews.length > 0 ? (
@@ -786,7 +900,10 @@ function AttemptChecker({
         onSubmit={(event) => {
           event.preventDefault();
           if (!text.trim()) return;
-          check.mutate({ stepIndex: step.index, text, allowCloud }, { onSuccess: () => setText('') });
+          check.mutate(
+            { stepIndex: step.index, text, allowCloud },
+            { onSuccess: () => setText('') },
+          );
         }}
       >
         <label htmlFor={textareaId} className="sr-only">

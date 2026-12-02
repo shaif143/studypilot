@@ -1,0 +1,136 @@
+/**
+ * What comes with an assignment, and how the student writes.
+ *
+ * An assignment is a brief and a folder of other things. This walks the
+ * part that needs no AI model: files and a whole folder are added beside a
+ * brief, a folder can be filled before any of it is the brief, a project's
+ * tools and what cannot be read are left out and said to be, and a sample of
+ * the student's own writing is kept and can be taken away again.
+ */
+import { expect, test } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+test.describe.configure({ mode: 'serial' });
+
+let courseId = '';
+
+test.beforeAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  const course = await (
+    await page.request.post('/api/courses', { data: { title: 'Files course', code: 'FIL1' } })
+  ).json();
+  courseId = course.id;
+  await page.close();
+});
+
+function coursework(dir: string) {
+  mkdirSync(resolve(dir, 'src'), { recursive: true });
+  mkdirSync(resolve(dir, 'node_modules/left-pad'), { recursive: true });
+  writeFileSync(resolve(dir, 'README.md'), '# Coursework 2\n\nRun solver.py first.\n');
+  writeFileSync(resolve(dir, 'src/solver.py'), 'KERNEL = 3  # the size to justify\n');
+  writeFileSync(resolve(dir, 'data.csv'), 'k,width\n3,7\n5,5\n');
+  writeFileSync(resolve(dir, 'node_modules/left-pad/index.js'), 'module.exports = 1;\n');
+  writeFileSync(resolve(dir, 'model.bin'), Buffer.from([0, 1, 2, 3]));
+  writeFileSync(resolve(dir, '.DS_Store'), 'junk');
+  return dir;
+}
+
+test('a brief is given the files that came with it, as files and as a folder', async ({ page }) => {
+  await page.goto(`/courses/${courseId}/assignments`);
+  await page.getByLabel('The assignment brief').setInputFiles({
+    name: 'brief.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('# Coursework 2\n\nTask 1. Justify the kernel size used in solver.py.\n'),
+  });
+  await page.getByRole('button', { name: 'Upload brief' }).click();
+
+  const files = page.getByRole('list', { name: 'Files of this assignment' });
+  await expect(page.getByText('No files yet.')).toBeVisible({ timeout: 30_000 });
+
+  // --- one file ------------------------------------------------------------------
+  await page.locator('input[aria-label="Files for this assignment"]').setInputFiles({
+    name: 'marking.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from(
+      '<!doctype html><html><body><h1>Marking</h1><p>20 marks.</p></body></html>',
+    ),
+  });
+  await expect(files.getByRole('listitem')).toHaveText([/marking\.html/], { timeout: 30_000 });
+  // The brief had no folder; one was made for it, named after it.
+  await expect(page.getByText(/Kept in the folder “brief”/)).toBeVisible();
+  await expect(page.getByText('and 1 file that came with it')).toBeVisible();
+
+  // --- a whole folder: its tools left behind, what cannot be read said to be ---------
+  const folder = coursework(test.info().outputPath('cw2'));
+  await page.locator('input[aria-label="Folder for this assignment"]').setInputFiles(folder);
+  await expect(page.getByText('3 files added and read.')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/model\.bin: Not a supported type\./)).toBeVisible();
+  await expect(files.getByRole('listitem')).toHaveCount(4);
+  for (const name of ['README.md', 'solver.py', 'data.csv']) {
+    await expect(files).toContainText(name);
+  }
+  await expect(files).not.toContainText('index.js');
+  // What the models will be given is said before they are asked.
+  await expect(
+    page.getByText('Read in full: the brief and the 4 files of this assignment.'),
+  ).toBeVisible();
+
+  // --- one of them is taken away again ------------------------------------------------
+  await page.getByRole('button', { name: 'Remove cw2/data.csv' }).click();
+  await expect(files.getByRole('listitem')).toHaveCount(3);
+});
+
+test('a folder can be filled first, and one of its files chosen as the brief', async ({ page }) => {
+  await page.goto(`/courses/${courseId}/assignments`);
+  await page.getByRole('button', { name: 'New folder' }).click();
+  await page.getByLabel('Folder name').fill('Coursework 3');
+  await page.getByLabel('Folder name').press('Enter');
+  const group = page.getByRole('list', { name: 'Files in Coursework 3' });
+
+  await page.locator('input[aria-label="Files for Coursework 3"]').setInputFiles([
+    {
+      name: 'spec.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Coursework 3\n\nTask 1. Explain padding in your own words.\n'),
+    },
+    { name: 'notes.py', mimeType: 'text/x-python', buffer: Buffer.from('PADDING = 1\n') },
+  ]);
+  await expect(page.getByText('Which of these is the brief?')).toBeVisible({ timeout: 30_000 });
+  await expect(group.getByRole('listitem')).toHaveCount(2);
+
+  await group.getByRole('button', { name: /spec\.txt/ }).click();
+  // It is the brief now, open on the right, and the other file is one of its files.
+  await expect(page.getByRole('heading', { name: 'spec', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'Files of this assignment' }).getByRole('listitem'),
+  ).toHaveText([/notes\.py/]);
+});
+
+test("a sample of the student's writing is kept, and can be removed", async ({ page }) => {
+  await page.goto(`/courses/${courseId}/assignments`);
+  const sample = page.locator('input[aria-label="A sample of your writing"]');
+
+  await sample.setInputFiles({
+    name: 'too-short.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Not enough to go on.'),
+  });
+  await expect(page.getByText(/too little to show how you write/)).toBeVisible();
+
+  const words = 'I measured it twice because the first reading looked wrong. '.repeat(30);
+  await sample.setInputFiles({
+    name: 'old-report.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(words),
+  });
+  const kept = page.getByRole('list', { name: 'Your writing samples' });
+  await expect(kept.getByRole('listitem')).toHaveText([/old-report\.txt\s*300 words/]);
+  await expect(
+    page.getByText('The finished work is written in your style, from your 1 writing sample.'),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Remove old-report.txt' }).click();
+  await expect(kept).toBeHidden();
+  await expect(page.getByText(/Add a sample under “Your writing style”/)).toBeVisible();
+});
