@@ -142,8 +142,17 @@ npm run build:desktop
 ```
 
 The result is in `apps/desktop/src-tauri/target/release/bundle/`. The build is
-unsigned; macOS will require right-click → Open on first launch until signing
-credentials are configured.
+not notarised; on another Mac, macOS will require right-click → Open on first
+launch.
+
+Without a signing identity every rebuild is a stranger to the Keychain, and
+macOS asks for the login password before the app may read its saved keys. To
+stop that, put one line in `.env.local` naming a certificate from
+`security find-identity -v -p codesigning`, and build again:
+
+```bash
+STUDYPILOT_SIGN_IDENTITY=<name or SHA-1 of the certificate>
+```
 
 ## Checks
 

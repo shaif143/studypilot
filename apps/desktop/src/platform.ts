@@ -48,6 +48,15 @@ export const desktopPlatform: Platform = {
 
 let resolvedBaseUrl = 'http://127.0.0.1:8765';
 
+/**
+ * Stop the engine, if it is running, and start it again. The address and the
+ * token change with it, so what was learned about the last one is forgotten.
+ */
+export async function restartDesktopEngine(): Promise<void> {
+  cached = null;
+  await invoke('restart_backend');
+}
+
 /** Resolve the backend address before the app renders, so the first request works. */
 export async function prepareDesktopPlatform(): Promise<void> {
   const info = await backendInfo();

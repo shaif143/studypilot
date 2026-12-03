@@ -24,6 +24,12 @@ Design points:
   reported as "set by the environment" so the UI does not offer to delete it.
 * A `provider_keys.json` left by an earlier build is migrated into the
   Keychain on first load and deleted.
+* Everything is kept in **one** Keychain item and read **once** per launch.
+  macOS decides who may read an item by the signature of the program asking,
+  and asks the user for their password, item by item, when it does not
+  recognise it. An earlier build kept one item per key and read each of them
+  at startup and again for every status report, so a rebuilt app asked five
+  times in a row before it could start. One item is at most one question.
 """
 
 from __future__ import annotations
@@ -33,6 +39,7 @@ import json
 import logging
 import os
 import stat
+import threading
 from pathlib import Path
 
 from app.config import Settings
@@ -41,8 +48,10 @@ log = logging.getLogger(__name__)
 
 #: The legacy file store, kept only as a fallback and for migration.
 FILENAME = "provider_keys.json"
-#: Keychain service name; the account is the provider key.
+#: Keychain service name.
 SERVICE = "StudyPilot"
+#: The account of the one item that holds every value, as JSON.
+BUNDLE = "keys"
 
 #: Provider key → the environment variable the provider reads.
 ENV_FOR_PROVIDER: dict[str, str] = {
@@ -59,15 +68,33 @@ ENV_FOR_PROVIDER: dict[str, str] = {
 #: Entries of `ENV_FOR_PROVIDER` that are credentials for an integration
 #: rather than a model provider; the UI groups them separately.
 INTEGRATION_KEYS = frozenset({"google_client_id", "google_client_secret"})
+#: Accounts an earlier build kept as items of their own: the keys above and the
+#: two encryption keys other modules store here. Moved into the bundle once.
+LEGACY_ITEMS: tuple[str, ...] = (*ENV_FOR_PROVIDER, "assistant_key_cipher", "drive_token_key")
 
 
 # --- the secure store ------------------------------------------------------
-class _KeychainStore:
-    """`keyring` behind a tiny interface, so tests can swap it for memory."""
+class _Unreadable(Exception):
+    """The Keychain would not give an item up: refused, locked or failing."""
 
-    def __init__(self) -> None:
-        self._keyring = None
+
+class _KeychainStore:
+    """One Keychain item holding every value, read once and kept in memory.
+
+    `backend` is the `keyring` module, or a stand-in with the same three
+    functions for tests.
+    """
+
+    def __init__(self, backend=None) -> None:
+        self._keyring = backend
         self._broken = False
+        self._lock = threading.RLock()
+        #: What the bundle holds, once it has been read.
+        self._values: dict[str, str] | None = None
+        #: Whether every item of an earlier build has been looked for.
+        self._legacy_done = False
+        #: The user would not unlock the bundle. Not asked again on every read.
+        self._refused = False
 
     def _backend(self):
         if self._keyring is None and not self._broken:
@@ -95,34 +122,126 @@ class _KeychainStore:
             return "file"
         return type(backend.get_keyring()).__module__.rsplit(".", 1)[-1]
 
-    def get(self, provider: str) -> str | None:
-        backend = self._backend()
-        if backend is None:
-            return None
+    # --- the Keychain itself: these are the only calls that can ask the user ---
+    def _item(self, account: str) -> str | None:
+        """An item's value, None when there is none, `_Unreadable` when refused."""
         try:
-            return backend.get_password(SERVICE, provider) or None
+            return self._keyring.get_password(SERVICE, account) or None
         except Exception as exc:
-            log.warning("keychain_read_failed", extra={"provider": provider, "detail": str(exc)})
-            return None
+            log.warning("keychain_read_failed", extra={"item": account, "detail": str(exc)})
+            raise _Unreadable(account) from exc
 
-    def set(self, provider: str, value: str) -> bool:
-        backend = self._backend()
-        if backend is None:
-            return False
+    def _read_bundle(self) -> tuple[dict[str, str], bool]:
+        raw = self._item(BUNDLE)
+        if not raw:
+            return {}, False
         try:
-            backend.set_password(SERVICE, provider, value)
+            data = json.loads(raw)
+            values = {str(k): str(v) for k, v in data["values"].items() if isinstance(v, str) and v}
+            return values, bool(data.get("legacy_done"))
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            # Not ours to throw away: leave it, and keep nothing in it either.
+            log.warning("keychain_bundle_unreadable", extra={"detail": str(exc)})
+            raise _Unreadable(BUNDLE) from exc
+
+    def _write_bundle(self, values: dict[str, str], legacy_done: bool) -> bool:
+        try:
+            self._keyring.set_password(
+                SERVICE, BUNDLE, json.dumps({"values": values, "legacy_done": legacy_done})
+            )
             return True
         except Exception as exc:
-            log.warning("keychain_write_failed", extra={"provider": provider, "detail": str(exc)})
+            log.warning("keychain_write_failed", extra={"detail": str(exc)})
             return False
 
+    def _load(self, *, ask_again: bool = False) -> dict[str, str] | None:
+        """The values, read from the Keychain the first time. None when refused."""
+        with self._lock:
+            if self._values is not None:
+                return self._values
+            if self._backend() is None or (self._refused and not ask_again):
+                return None
+            try:
+                values, legacy_done = self._read_bundle()
+            except _Unreadable:
+                # Asked again the next time something is saved, not on every read.
+                self._refused = True
+                return None
+            self._refused = False
+            if not legacy_done:
+                values, legacy_done = self._adopt_legacy(values)
+            self._values, self._legacy_done = values, legacy_done
+            return self._values
+
+    def _adopt_legacy(self, values: dict[str, str]) -> tuple[dict[str, str], bool]:
+        """Move an earlier build's separate items into the bundle, then delete them.
+
+        An item the user would not unlock is left where it is and looked for
+        again at the next launch.
+        """
+        values = dict(values)
+        found: list[str] = []
+        complete = True
+        for account in LEGACY_ITEMS:
+            if account in values:
+                continue
+            try:
+                value = self._item(account)
+            except _Unreadable:
+                complete = False
+                continue
+            if value:
+                values[account] = value
+                found.append(account)
+        if not found:
+            # Nothing to move. The mark is written with the first value saved.
+            return values, complete
+        if not self._write_bundle(values, complete):
+            return values, False
+        for account in found:
+            with contextlib.suppress(Exception):
+                self._keyring.delete_password(SERVICE, account)
+        log.info("keychain_items_merged", extra={"items": found})
+        return values, complete
+
+    def _change(self, account: str, value: str | None) -> bool:
+        """Set or remove one value. The item is read again first, so a value
+        another StudyPilot process saved since this one started is kept."""
+        with self._lock:
+            if self._backend() is None or self._load(ask_again=True) is None:
+                # Never write over an item that could not be read.
+                return False
+            try:
+                values, legacy_done = self._read_bundle()
+            except _Unreadable:
+                return False
+            if value is None:
+                if account not in values:
+                    self._values = values
+                    return True
+                del values[account]
+            else:
+                values[account] = value
+            legacy_done = legacy_done or self._legacy_done
+            if not self._write_bundle(values, legacy_done):
+                return False
+            self._values, self._legacy_done = values, legacy_done
+            return True
+
+    # --- the interface the module uses ------------------------------------------
+    def get(self, provider: str) -> str | None:
+        values = self._load()
+        return None if values is None else values.get(provider)
+
+    def set(self, provider: str, value: str) -> bool:
+        return self._change(provider, value)
+
     def delete(self, provider: str) -> None:
-        backend = self._backend()
-        if backend is None:
-            return
-        # Not present, or a backend quirk: either way there is nothing left.
-        with contextlib.suppress(Exception):
-            backend.delete_password(SERVICE, provider)
+        self._change(provider, None)
+        # An item an earlier build left behind and that could not be moved.
+        if not self._legacy_done and self._backend() is not None:
+            with contextlib.suppress(Exception):
+                self._keyring.delete_password(SERVICE, provider)
 
 
 class MemoryStore:

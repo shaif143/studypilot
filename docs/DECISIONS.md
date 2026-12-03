@@ -689,6 +689,32 @@ Not done: installing packages (it would need the network and would change the
 student's environment), running anything but Python, and running on the
 hosted website, which has no folder of the student's to run in.
 
+## 40. One Keychain item, and a build signed with the developer's own identity
+
+**Decision.** Every secret the desktop keeps is in one Keychain item, read
+once per launch. The build can be signed with an identity named in
+`STUDYPILOT_SIGN_IDENTITY` (`scripts/sign-app.sh`); with none it stays ad-hoc
+signed. The shell waits for the engine as long as its process lives.
+
+**Why.** The Keychain trusts a program by its signature. An ad-hoc signature
+is a hash of one build, so every rebuild was a stranger, and with one item
+per key macOS asked for the login password five times in a row. The engine
+read those items before it listened, the shell gave it 45 seconds, and a
+person typing a password five times takes longer: the app then reported that
+its engine could not start, which was false. One item makes it one question
+at most. A stable identity makes it none, because macOS then recognises the
+app by who signed it and not by what the bytes are. Waiting on the process
+and not on a clock means a slow start is never reported as a failed one.
+
+**Not chosen.** Keeping the keys in a file would end the questions and give
+up the protection decision 24 was made for. Signing is optional and its
+identity stays out of the repository because its name contains the
+developer's email address, which would otherwise be written into every app
+handed to someone else. This is not notarisation: another Mac still needs the
+right-click to open the app.
+
+---
+
 ## 25. Deferred deliberately
 
 | Deferred | Reason |

@@ -16,7 +16,7 @@
     "dev:api": "scripts/dev-api.sh",
     "dev:desktop": "npm run tauri:dev --workspace @studypilot/desktop",
     "build": "npm run build --workspace @studypilot/web",
-    "build:desktop": "npm run build:sidecar && npm run tauri:build --workspace @studypilot/desktop",
+    "build:desktop": "npm run build:sidecar && npm run tauri:build --workspace @studypilot/desktop && scripts/sign-app.sh",
     "typecheck": "tsc --build --force",
     "lint": "eslint .",
     "test": "vitest run --root .",

@@ -40,12 +40,21 @@ echo "==> Verifying"
 hdiutil verify "$DMG" >/dev/null
 ls -lh "$DMG"
 
+if codesign -dv "$APP" 2>&1 | grep -q 'Signature=adhoc'; then
+  cat <<'MSG'
+
+This app is ad-hoc signed. macOS will ask for the login password once after
+each rebuild before the app may read its saved keys. To stop that, set
+STUDYPILOT_SIGN_IDENTITY (see scripts/sign-app.sh) and build again.
+MSG
+fi
+
 cat <<'MSG'
 
-This disk image is unsigned and not notarised. macOS will refuse to open it by
-double-click; right-click the app and choose Open, once, to run it.
+This disk image is not notarised. On another Mac, macOS will refuse to open it
+by double-click; right-click the app and choose Open, once, to run it.
 
-To sign and notarise, set the usual Tauri environment variables
-(APPLE_CERTIFICATE, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD,
-APPLE_TEAM_ID) before `npm run build:desktop`, then re-run this script.
+To notarise, set the usual Tauri environment variables (APPLE_CERTIFICATE,
+APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID) before
+`npm run build:desktop`, then re-run this script.
 MSG

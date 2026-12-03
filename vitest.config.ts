@@ -17,6 +17,8 @@ export default defineConfig({
     alias: {
       '@studypilot/shared': resolve(ROOT, 'packages/shared/src/index.ts'),
       '@studypilot/api-client': resolve(ROOT, 'packages/api-client/src/index.ts'),
+      // Before the package itself: the hosts import the stylesheet by this path.
+      '@studypilot/ui/theme.css': resolve(ROOT, 'packages/ui/src/theme.css'),
       '@studypilot/ui': resolve(ROOT, 'packages/ui/src/index.ts'),
       '@studypilot/app': resolve(ROOT, 'packages/app/src/index.ts'),
     },

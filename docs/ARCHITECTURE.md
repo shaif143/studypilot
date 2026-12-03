@@ -183,6 +183,27 @@ deleted; where no keychain backend works, a `0600` file is the fallback and
 the UI says so. On a hosted deployment the routes answer 404: keys there
 belong to the operator.
 
+Everything kept there is **one Keychain item** holding a small JSON object,
+read once per launch and kept in memory. macOS decides who may read an item
+by the signature of the program asking, and asks for the login password, item
+by item, when it does not recognise it; with one item per key a rebuilt app
+asked five times before it could start. The separate items of an earlier
+build are moved into the one and deleted, an item the user would not unlock
+is left and tried again at the next launch, and an item that could not be
+read is never written over. A save reads the item again first, so two
+StudyPilot processes do not lose each other's keys.
+
+**Starting the engine.** The shell spawns the sidecar, holds the process from
+that moment, and waits for `/healthz` for as long as the process is alive: a
+start can be slow because the bundle is unpacking or because macOS is asking
+the user a question, and neither is a failure. It fails at once when the
+process exits, with the engine's last output as the reason, and only after
+five silent minutes otherwise. A start that could go differently a second
+time is tried again before anything is shown. The window says where to look
+when a start runs long, and both it and the failure screen can start the
+engine again through `restart_backend`, so quitting the app is never the way
+to recover.
+
 `GenerationRequest` carries optional `attachments` (image or audio bytes). A
 provider that cannot read them raises rather than answering without them —
 answering about a file it did not see would be answering a different

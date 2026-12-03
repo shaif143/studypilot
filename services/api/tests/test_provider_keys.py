@@ -176,3 +176,130 @@ def test_hosted_api_refuses_key_entry(tmp_path):
         routes_settings._require_desktop(context)
     assert refused.value.status_code == 404
     assert "operator" in str(refused.value.detail)
+
+
+# --- the Keychain store itself: one item, read once ---------------------------
+class FakeKeychain:
+    """`keyring`'s three functions over a dict, counting reads and able to refuse."""
+
+    def __init__(self, items: dict[str, str] | None = None) -> None:
+        self.items = dict(items or {})
+        self.reads: list[str] = []
+        self.refuse: set[str] = set()
+
+    def get_password(self, service: str, account: str) -> str | None:
+        assert service == secrets.SERVICE
+        self.reads.append(account)
+        if account in self.refuse:
+            raise RuntimeError("Keychain Access Denied")
+        return self.items.get(account)
+
+    def set_password(self, service: str, account: str, value: str) -> None:
+        if account in self.refuse:
+            raise RuntimeError("Keychain Access Denied")
+        self.items[account] = value
+
+    def delete_password(self, service: str, account: str) -> None:
+        del self.items[account]
+
+
+def test_every_value_lives_in_one_keychain_item_that_is_read_once(tmp_path, monkeypatch):
+    keychain = FakeKeychain()
+    monkeypatch.setattr(secrets, "store", secrets._KeychainStore(keychain))
+    settings = Settings(data_dir=tmp_path)
+    secrets.set_key(settings, "anthropic", "sk-ant-test-value-0000")
+    secrets.set_key(settings, "gemini", "gm-test-value-00000000")
+    secrets.set_secret(settings, "drive_token_key", "cipher-key")
+    assert set(keychain.items) == {secrets.BUNDLE}
+
+    # The next launch: one read of one item, however often the keys are asked for.
+    monkeypatch.setattr(secrets, "store", secrets._KeychainStore(keychain))
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.delenv("GEMINI_API_KEY")
+    keychain.reads.clear()
+    assert secrets.load_into_environment(settings) == ["anthropic", "gemini"]
+    for _ in range(3):
+        assert secrets.status(settings)["gemini"]["configured"] is True
+    assert secrets.get_secret(settings, "drive_token_key") == "cipher-key"
+    assert keychain.reads == [secrets.BUNDLE]
+
+
+def test_items_an_earlier_build_kept_separately_are_moved_into_the_one(tmp_path, monkeypatch):
+    from app.assistant import keys
+    from app.integrations import drive_import
+
+    # The two encryption keys other modules keep here are moved as well.
+    assert {keys.KEY_NAME, drive_import.TOKEN_KEY_NAME} <= set(secrets.LEGACY_ITEMS)
+    assert set(secrets.ENV_FOR_PROVIDER) <= set(secrets.LEGACY_ITEMS)
+
+    keychain = FakeKeychain({"anthropic": "sk-ant-old", "drive_token_key": "cipher-key"})
+    monkeypatch.setattr(secrets, "store", secrets._KeychainStore(keychain))
+    settings = Settings(data_dir=tmp_path)
+    assert secrets.load_into_environment(settings) == ["anthropic"]
+    assert set(keychain.items) == {secrets.BUNDLE}
+    assert secrets.get_secret(settings, "drive_token_key") == "cipher-key"
+
+    # Once moved they are never looked for again.
+    monkeypatch.setattr(secrets, "store", secrets._KeychainStore(keychain))
+    keychain.reads.clear()
+    assert secrets.store.get("anthropic") == "sk-ant-old"
+    assert keychain.reads == [secrets.BUNDLE]
+
+
+def test_an_old_item_the_user_would_not_unlock_is_kept_and_tried_at_the_next_launch(
+    tmp_path, monkeypatch
+):
+    keychain = FakeKeychain({"anthropic": "sk-ant-old", "gemini": "gm-old"})
+    keychain.refuse = {"gemini"}
+    monkeypatch.setattr(secrets, "store", secrets._KeychainStore(keychain))
+    assert secrets.store.get("anthropic") == "sk-ant-old"
+    assert secrets.store.get("gemini") is None
+    assert keychain.items["gemini"] == "gm-old"
+
+    keychain.refuse = set()
+    monkeypatch.setattr(secrets, "store", secrets._KeychainStore(keychain))
+    assert secrets.store.get("gemini") == "gm-old"
+    assert set(keychain.items) == {secrets.BUNDLE}
+
+
+def test_a_refused_keychain_is_not_asked_on_every_read_and_never_written_over(
+    tmp_path, monkeypatch
+):
+    keychain = FakeKeychain()
+    monkeypatch.setattr(secrets, "store", secrets._KeychainStore(keychain))
+    settings = Settings(data_dir=tmp_path)
+    secrets.set_key(settings, "anthropic", "sk-ant-test-value-0000")
+    saved = keychain.items[secrets.BUNDLE]
+
+    keychain.refuse = {secrets.BUNDLE}
+    monkeypatch.setattr(secrets, "store", secrets._KeychainStore(keychain))
+    keychain.reads.clear()
+    for _ in range(4):
+        assert secrets.status(settings)["anthropic"]["from_environment"] is True
+    assert keychain.reads == [secrets.BUNDLE]
+
+    # Saving asks once more; refused again, the stored keys are left alone.
+    assert secrets.store.set("gemini", "gm-test-value-00000000") is False
+    assert keychain.items[secrets.BUNDLE] == saved
+
+    # Allowed, the new value joins the old one.
+    keychain.refuse = set()
+    assert secrets.store.set("gemini", "gm-test-value-00000000") is True
+    assert secrets.store.get("anthropic") == "sk-ant-test-value-0000"
+
+
+def test_a_value_another_process_saved_is_not_lost_by_a_later_save(tmp_path, monkeypatch):
+    keychain = FakeKeychain()
+    first = secrets._KeychainStore(keychain)
+    second = secrets._KeychainStore(keychain)
+    assert first.set("anthropic", "sk-ant-one") and second.get("anthropic") == "sk-ant-one"
+    assert first.set("gemini", "gm-two")
+    assert second.set("openai", "sk-three")
+    fresh = secrets._KeychainStore(keychain)
+    assert {name: fresh.get(name) for name in ("anthropic", "gemini", "openai")} == {
+        "anthropic": "sk-ant-one",
+        "gemini": "gm-two",
+        "openai": "sk-three",
+    }
+    second.delete("anthropic")
+    assert secrets._KeychainStore(keychain).get("anthropic") is None
