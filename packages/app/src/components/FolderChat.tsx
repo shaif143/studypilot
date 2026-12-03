@@ -1,13 +1,15 @@
 /**
- * A folder on this Mac, and a conversation with Claude working in it.
+ * A folder on this Mac, and the two ways of having work done in it.
  *
  * This is where the student says what they want. The folder was linked
- * without reading anything in it; Claude looks through it, opens what the
- * request needs, unpacks an archive if it has to, and writes what it makes
- * into the folder. Each conversation is kept with the folder.
+ * without reading anything in it. **All models** has every model the student
+ * set up do the assignment together, checking each other, and can run the
+ * finished code once the student allows it (see ``TeamPanel``). **Chat with
+ * Claude** is one model with tools: quick questions, a single file, a change
+ * to what was written. Each conversation is kept with the folder.
  */
 import type { Workspace } from '@studypilot/shared';
-import { Button, Callout, Card, Spinner } from '@studypilot/ui';
+import { Button, Callout, Card, Spinner, Tabs } from '@studypilot/ui';
 import { AlertTriangle, FolderSymlink, MessageSquarePlus, Unlink } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -15,6 +17,9 @@ import { Link } from 'react-router-dom';
 import { describeError, useAssistantStatus, useWorkspaceActions } from '../hooks/queries';
 import { formatBytes } from '../lib/assistant';
 import { ChatView } from './assistant/ChatView';
+import { TeamPanel } from './TeamPanel';
+
+type Mode = 'team' | 'chat';
 
 /** "478 files, 1.2 GB: 400 .wav, 30 .py, 12 .pdf" */
 export function folderSummary(workspace: Workspace): string {
@@ -43,6 +48,7 @@ export function FolderChat({
   const [chosen, setChosen] = useState<{ id: string | null } | null>(null);
   const [fresh, setFresh] = useState(0);
   const threadId = chosen ? chosen.id : latest;
+  const [mode, setMode] = useState<Mode>('team');
 
   return (
     <div className="space-y-4">
@@ -72,9 +78,10 @@ export function FolderChat({
           </Button>
         </div>
         <p className="mt-2 text-[0.75rem] leading-relaxed text-[var(--text-muted)]">
-          Linked where it is: nothing was copied or indexed. Claude opens the files a request needs,
-          can unpack a zip, and writes new files into “{workspace.output_folder}” inside this
-          folder. It never replaces or deletes your own files, and it does not run code.
+          Linked where it is: nothing was copied or indexed. The models open the files a request
+          needs, can unpack a zip, and write new files into “{workspace.output_folder}” inside this
+          folder. Your own files are never replaced or deleted, and code is run only when you allow
+          it.
         </p>
         {!workspace.exists ? (
           <Callout tone="caution" className="mt-3" icon={<AlertTriangle size={14} />}>
@@ -89,38 +96,56 @@ export function FolderChat({
         ) : null}
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button
+          <Tabs
             size="sm"
-            icon={<MessageSquarePlus size={14} />}
-            onClick={() => {
-              setChosen({ id: null });
-              setFresh((count) => count + 1);
-            }}
-          >
-            New conversation
-          </Button>
-          {workspace.threads.length > 0 ? (
-            <label className="flex min-w-0 items-center gap-2 text-[0.75rem] text-[var(--text-secondary)]">
-              Earlier
-              <select
-                aria-label="Conversations in this folder"
-                className="h-7 max-w-[16rem] rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 text-[0.75rem] text-[var(--text-primary)]"
-                value={threadId ?? ''}
-                onChange={(event) => setChosen({ id: event.target.value || null })}
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'team', label: 'All models' },
+              { value: 'chat', label: 'Chat with Claude' },
+            ]}
+          />
+          {mode === 'chat' ? (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<MessageSquarePlus size={14} />}
+                onClick={() => {
+                  setChosen({ id: null });
+                  setFresh((count) => count + 1);
+                }}
               >
-                {threadId === null ? <option value="">New conversation</option> : null}
-                {workspace.threads.map((thread) => (
-                  <option key={thread.id} value={thread.id}>
-                    {thread.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+                New conversation
+              </Button>
+              {workspace.threads.length > 0 ? (
+                <label className="flex min-w-0 items-center gap-2 text-[0.75rem] text-[var(--text-secondary)]">
+                  Earlier
+                  <select
+                    aria-label="Conversations in this folder"
+                    className="h-7 max-w-[16rem] rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 text-[0.75rem] text-[var(--text-primary)]"
+                    value={threadId ?? ''}
+                    onChange={(event) => setChosen({ id: event.target.value || null })}
+                  >
+                    {threadId === null ? <option value="">New conversation</option> : null}
+                    {workspace.threads.map((thread) => (
+                      <option key={thread.id} value={thread.id}>
+                        {thread.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+            </>
           ) : null}
         </div>
       </Card>
 
-      <div className="h-[min(76vh,52rem)] min-h-[26rem] overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-page)]">
+      {mode === 'team' ? <TeamPanel key={workspace.id} workspace={workspace} /> : null}
+      <div
+        hidden={mode !== 'chat'}
+        className="h-[min(76vh,52rem)] min-h-[26rem] overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-page)]"
+      >
         {status.isPending ? (
           <div className="flex h-full items-center justify-center text-[var(--text-muted)]">
             <Spinner size={16} />

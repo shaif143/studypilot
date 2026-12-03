@@ -67,6 +67,9 @@ import type {
   TranscriptStatus,
   UploadResult,
   UserSettings,
+  TeamRunDecision,
+  TeamStartRequest,
+  TeamState,
   Workspace,
   Workspaces,
   WritingSamples,
@@ -1426,6 +1429,45 @@ export function useWorkspaceActions(courseId: string) {
     onSuccess: (result) => queryClient.setQueryData(workspacesKey(courseId), result),
   });
   return { link, unlink, refresh };
+}
+
+const teamKey = (workspaceId: string) => ['team', workspaceId] as const;
+
+/** Several models working in a linked folder. Polls while they work, not while they wait. */
+export function useTeam(workspaceId: string, allowCloud: boolean) {
+  const client = useClient();
+  return useQuery<TeamState>({
+    queryKey: [...teamKey(workspaceId), allowCloud],
+    queryFn: () => client.teamState(workspaceId, allowCloud),
+    refetchInterval: (query) => {
+      const status = query.state.data?.run?.status;
+      return status === 'queued' || status === 'running' ? 2500 : false;
+    },
+  });
+}
+
+export function useTeamActions(workspaceId: string, allowCloud: boolean) {
+  const client = useClient();
+  const queryClient = useQueryClient();
+  const onSuccess = (state: TeamState) =>
+    queryClient.setQueryData([...teamKey(workspaceId), allowCloud], state);
+  const start = useMutation<TeamState, Error, TeamStartRequest>({
+    mutationFn: (body) => client.startTeam(workspaceId, body),
+    onSuccess,
+  });
+  const answer = useMutation<TeamState, Error, Record<string, string>>({
+    mutationFn: (answers) => client.answerTeam(workspaceId, answers),
+    onSuccess,
+  });
+  const decide = useMutation<TeamState, Error, TeamRunDecision>({
+    mutationFn: (body) => client.decideTeamRun(workspaceId, body),
+    onSuccess,
+  });
+  const stop = useMutation<TeamState, Error, void>({
+    mutationFn: () => client.stopTeam(workspaceId),
+    onSuccess,
+  });
+  return { start, answer, decide, stop };
 }
 
 const WRITING_SAMPLES_KEY = ['writing-samples'] as const;

@@ -905,6 +905,65 @@ put to the models as that.
 A selection of more than sixty files is no longer uploaded without asking:
 it is held, with the time it will take and the faster way said.
 
+### Several models in a folder, and running what they wrote
+
+The chat in a linked folder is one model with tools. The discussion between
+models has no tools, and four models each exploring a folder with tools would
+be four times the cost for four different pictures of it. So a folder run
+(`council/team.py`, state in `team_runs`, routes in `api/routes_team.py`)
+gives every model the same picture and goes in stages a student can see.
+
+1. **Explore.** One hosted model is the scout. It has no tool calls, so it
+   works by a text protocol (`council/folder_agent.py`): it replies with
+   `=== LIST ===`, `=== READ ===`, `=== SEARCH ===` or `=== UNZIP ===`
+   blocks, the app runs them through the same `Folder` as the chat's tools
+   and shows it the results, up to ten rounds, until it replies with a
+   `=== DOSSIER ===`: what is asked, what the folder holds, the patterns of
+   the code, the key files, the open questions.
+2. **Requests.** Every other model reads the dossier and the key files in
+   full and answers with `=== NEED ===` (another file, which is added for
+   everyone) or `=== QUESTION ===`. Questions are merged by word overlap, so
+   one asked twice is put once and says who asked.
+3. **Answers.** If there is a question the run stops as `waiting_answers`.
+   Nothing is planned or written until the student has answered or said to
+   go on; an unanswered question is given to the models as unanswered, and
+   they must state what they assumed.
+4. **Plan, then work.** Each is one `Discussion` from `council/engine.py`,
+   unchanged: drafts alone, reviews, defences, a neutral ruling, synthesis, a
+   vote. The task in a folder asks for files as `=== FILE: name ===` blocks.
+   `split_files` reads them and `write_files` saves them under
+   `StudyPilot output/` whatever they were called; a name that climbs out of
+   it is refused, since that would be one of the student's own files.
+5. **Run.** The lead proposes one command. `council/runner.py` accepts only
+   `python <script in the folder> [arguments]`, parsed into words and never
+   given to a shell, so `;`, `|`, `&&`, a redirect and `-c` are refused. The
+   run then stops as `waiting_approval` with the exact command, and nothing
+   is executed until `POST .../team/run` says `allow`.
+
+An allowed command runs under `/usr/bin/sandbox-exec` with a profile that
+allows reading, denies every write outside the output folder and a scratch
+directory, denies reading `~/.ssh`, `~/.aws`, the keychains and the app's own
+data directory, and denies the network unless the student turned it on. The
+environment is built from nothing, so no API key of the backend's is in it.
+It has a time limit, and the whole process group is killed at the limit or on
+Stop. Where the sandbox is not available (anything but macOS, and a hosted
+deployment) code is not run at all.
+
+A failed run goes back to the lead with the files as saved and what was
+printed; it returns corrected files and the command is offered again, asked
+for again unless the student ticked "without asking", three runs at most. If
+it changes nothing (a missing package, say) the run ends and says so. After a
+clean run the lead fills the report's `[RESULT: ...]` placeholders from the
+output, and the other models vote on whether the report says only what the
+run printed.
+
+Two things were found by running it with real models. A model that thinks
+before it writes can spend its whole token limit thinking and return the
+first lines of a draft; `Discussion._ask` now asks once more with room for
+both when a reply is marked cut off. And a seated model that fails every call
+(an account with no credit) is named in the run's warnings, not only inside
+the discussion.
+
 ### Attachments on a question
 
 `POST /api/tutor/ask` takes `attachments`: up to ten files as name and

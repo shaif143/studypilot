@@ -49,6 +49,7 @@ from app.storage.models import (
     QuestionResponse,
     SlideGuide,
     SlideNote,
+    TeamRun,
     Topic,
     User,
     UserSettings,
@@ -1049,6 +1050,35 @@ class SlideGuideRepository:
             setattr(row, key, value)
         self.session.flush()
         return row
+
+
+class TeamRunRepository:
+    """Runs of several models working in a linked folder."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def create(self, **values: object) -> TeamRun:
+        row = TeamRun(**values)
+        self.session.add(row)
+        self.session.flush()
+        return row
+
+    def get(self, user_id: str, run_id: str) -> TeamRun:
+        row = self.session.scalar(
+            select(TeamRun).where(TeamRun.user_id == user_id, TeamRun.id == run_id)
+        )
+        if row is None:
+            raise NotFoundError("run")
+        return row
+
+    def latest(self, user_id: str, workspace_id: str) -> TeamRun | None:
+        return self.session.scalar(
+            select(TeamRun)
+            .where(TeamRun.user_id == user_id, TeamRun.workspace_id == workspace_id)
+            .order_by(TeamRun.created_at.desc())
+            .limit(1)
+        )
 
 
 class WorkspaceRepository:

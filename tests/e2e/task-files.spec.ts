@@ -223,6 +223,19 @@ test('a folder is linked without reading it, and has a place to say what is want
   await expect(page.getByRole('heading', { name: 'Coursework 7', exact: true })).toBeVisible();
   await expect(page.getByText(/152 files, .*150 \.wav/).first()).toBeVisible();
   await expect(page.getByText(/nothing was copied or indexed/)).toBeVisible();
+  // It opens on every model working together: who can take part, and a box for the request.
+  await expect(page.getByRole('tab', { name: 'All models' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('heading', { name: 'Do it with all your models' })).toBeVisible();
+  await expect(page.getByLabel('What you want done in this folder')).toBeVisible();
+  // No cloud model in this run, so it cannot start, and says how many it needs.
+  await expect(page.getByText(/This needs at least two models/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
+
+  // The other way of working in it: one conversation with Claude.
+  await page.getByRole('tab', { name: 'Chat with Claude' }).click();
   await expect(
     page.getByRole('heading', { name: 'What should be done in “Coursework 7”?' }),
   ).toBeVisible();

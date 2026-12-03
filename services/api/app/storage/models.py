@@ -790,6 +790,61 @@ class Workspace(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(200), default="")
 
 
+class TeamRun(Base, TimestampMixin):
+    """Several models doing one assignment in a linked folder, start to finish.
+
+    One run goes through stages and can stop twice to wait for the student:
+    once for answers to what the models ask before they begin, and once for
+    permission to run the finished code. Everything said and done is kept:
+    what the scout read, the plan and the work with their discussions, the
+    files written, and every time the code was run with what it printed.
+    """
+
+    __tablename__ = "team_runs"
+    __table_args__ = (Index("ix_team_runs_workspace", "workspace_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id", ondelete="CASCADE"))
+    course_id: Mapped[str] = mapped_column(String(32))
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    #: queued | running | waiting_answers | waiting_approval | done | failed | cancelled
+    status: Mapped[str] = mapped_column(String(24), default="queued")
+    #: Where it has got to: explore | requests | plan | work | check | run | done
+    stage: Mapped[str] = mapped_column(String(24), default="explore")
+    phase_detail: Mapped[str] = mapped_column(Text, default="")
+    #: What the student asked for, in their own words.
+    instructions: Mapped[str] = mapped_column(Text, default="")
+    allow_cloud: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: The seats asked for; empty means every model that is ready.
+    member_keys: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    members: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    #: What the scout wrote after going through the folder.
+    dossier: Mapped[str] = mapped_column(Text, default="")
+    #: What the scout asked for and what came back: [{"asked", "summary"}].
+    scouting: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    #: The files every model is given in full: [{"title", "text"}].
+    pack: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    #: [{"id", "text", "asked_by"}], and the student's answers by id.
+    questions: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    answers: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: The plan and the work, each a discussion: {"status", "events", "result_markdown",
+    #: "consensus", "members", "warnings"}.
+    plan: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    work: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: Files written into the folder: [{"path", "bytes"}].
+    files: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    #: The command waiting for the student's permission, if one is.
+    pending_run: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: What the student allowed: {"network", "timeout", "interpreter", "remember"}.
+    run_policy: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: Each time the code was run: {"command", "exit_code", "seconds", "output", "ok", "note"}.
+    attempts: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    #: What was made and where it stands, for the student.
+    summary: Mapped[str] = mapped_column(Text, default="")
+    warnings: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    error: Mapped[str] = mapped_column(Text, default="")
+
+
 class LectureTranscript(Base, TimestampMixin):
     """What was said in the class a lecture's slides were shown in.
 

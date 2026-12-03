@@ -38,6 +38,7 @@ from app.api import (
     routes_notes,
     routes_privacy,
     routes_settings,
+    routes_team,
     routes_tutor,
     routes_workspaces,
 )
@@ -171,6 +172,7 @@ def create_app(
     app.include_router(routes_assistant.public_router)
     app.include_router(routes_assistant.router)
     app.include_router(routes_workspaces.router)
+    app.include_router(routes_team.router)
     app.include_router(routes_tutor.router)
     app.include_router(routes_assignments.router)
     app.include_router(routes_assessment.router)

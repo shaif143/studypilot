@@ -75,6 +75,84 @@ STYLE_RULE = (
     "wins.\n"
 )
 
+FOLDER_PLAN_TASK = (
+    "YOUR TASK: write the plan for doing this assignment in the student's folder. It will "
+    "be followed by all of you to produce the finished files, so it must be exact.\n"
+    "- Start with what is being asked and every deliverable, from the brief.\n"
+    "- Then the files to be produced, by name: each code file and what it does, the "
+    "report and its sections. Build on the code that is in the folder and write in its "
+    "style, as the dossier describes it.\n"
+    "- Then numbered steps: the method for each part, the data each uses and where it is "
+    "in the folder, and what could go wrong.\n"
+    "- Then how the finished code is to be checked by running it: the one command, what "
+    "it should print, and how long it should take. Prefer a quick run on a small part of "
+    "the data when the whole would take long.\n"
+    "- End with a checklist taken from the brief's own requirements and marking criteria.\n"
+)
+
+FOLDER_WORK_TASK = (
+    "YOUR TASK: complete the assignment as files. Follow the agreed plan, in its order.\n"
+    "- First a short account in prose: what was produced, how to run it, and anything "
+    "that could not be done from what was given.\n"
+    "- Then every deliverable as a file, each one whole, in this form and no other:\n\n"
+    "=== FILE: <name or relative path> ===\n<the whole content of the file>\n\n"
+    "- Code files are complete and runnable as they are, with no part left as a comment "
+    "to be filled in. They are saved together in one output folder inside the student's "
+    "folder and run from there, so they reach the student's data and existing code by a "
+    "path relative to the folder above them (`..`), never by an absolute path.\n"
+    "- The report is `report.md`, in Markdown, under the brief's own headings or the "
+    "template's. It is saved as a Word document as well.\n"
+    "- Never invent a measured result. Where a number, a table or a figure can only come "
+    "from running the code, write `[RESULT: what goes here]` in its place. The code will "
+    "be run and the results filled in from what it really printed.\n"
+    "- Do not put a file inside a code fence, and write nothing after the last file.\n"
+)
+
+RUN_SYSTEM = (
+    "You wrote the agreed version of an assignment's code with several other AI models. "
+    "The files are saved in one output folder on the student's Mac. Say how to check the "
+    "whole of it by running it once.\n\n"
+    "It will be run only if the student approves, from the output folder, with no network, "
+    "able to read the student's folder (`..`) and to write only in the output folder. "
+    "Only a Python program can be run: one command, no pipes, no second command.\n\n"
+    "Reply in exactly this form and nothing else:\n\n"
+    "=== RUN ===\n"
+    "command: python <script and arguments>\n"
+    "why: <one sentence: what running this shows>\n"
+    "needs: <the Python packages it imports that are not in the standard library, or none>\n"
+    "minutes: <how long it should take, as a number>\n\n"
+    "If nothing here can be run (there is no code, or it cannot be checked by one "
+    "command), reply with `=== NO RUN ===` and one line saying why."
+)
+
+FIX_SYSTEM = (
+    _SHARED + "\nTHE CODE WAS RUN AND FAILED. You wrote the agreed version. Below are the files as "
+    "they are saved, the command that was run and everything it printed. Find the cause "
+    "and correct it.\n"
+    "- Read the error for what it says. Fix the cause, not the symptom, and check the "
+    "rest of the code for the same mistake.\n"
+    "- If it failed because a package is not installed or a file is missing from the "
+    "student's folder, that is not a fault in the code: say so plainly and change "
+    "nothing that works.\n\n"
+    "Reply with one short paragraph saying what was wrong, then every file that changes, "
+    "whole, in this form:\n\n=== FILE: <name> ===\n<the whole content>\n\n"
+    "If no file should change, write `=== NO CHANGES ===` after the paragraph."
+)
+
+RESULTS_SYSTEM = (
+    _SHARED + "\nTHE CODE WAS RUN AND FINISHED. You wrote the agreed version. Below are the "
+    "report as it is saved, the command that was run and everything it printed.\n"
+    "- Replace every `[RESULT: ...]` in the report with what the run really printed. Use "
+    "the numbers exactly as printed. If something the report needs was not printed, "
+    "leave its `[RESULT: ...]` in place and say what is still missing.\n"
+    "- If the output shows the code is wrong although it ran (a result that cannot be "
+    "right, a warning that matters), say so plainly instead of reporting it as a "
+    "finding.\n\n"
+    "Reply with one short paragraph saying what the run showed, then every file that "
+    "changes, whole, in this form:\n\n=== FILE: <name> ===\n<the whole content>\n\n"
+    "If no file should change, write `=== NO CHANGES ===` after the paragraph."
+)
+
 PROPOSE_SYSTEM = (
     _SHARED
     + "\nSTAGE 1 OF 5: YOUR OWN DRAFT. Work alone; you will see the others' drafts next.\n\n{task}"

@@ -229,6 +229,37 @@ def test_a_dismissed_issue_is_not_applied_and_two_models_have_no_judge():
     )
 
 
+def test_a_reply_cut_off_at_its_limit_is_asked_for_again_with_more_room():
+    limits: list[int] = []
+
+    class Thinker(Scripted):
+        def generate(self, request: GenerationRequest) -> GenerationResult:
+            result = super().generate(request)
+            if "YOUR OWN DRAFT" not in request.system:
+                return result
+            limits.append(request.max_output_tokens)
+            # The first time, thinking used the limit and the answer stops in its first line.
+            if len(limits) == 1:
+                return GenerationResult(
+                    text="# Plan\n\nThe brief asks for a sur",
+                    provider=self.name,
+                    model="scripted",
+                    generative=True,
+                    truncated=True,
+                )
+            return result
+
+    claude = Thinker("Claude", draft="# Plan\n\nThe whole of the plan, every step of it.")
+    gemini = Scripted("Gemini")
+    events: list[dict] = []
+    engine.Discussion(TASK, _members(claude, gemini), emit=events.append).run()
+    drafts = {e["member"]: e["markdown"] for e in events if e["type"] == "draft"}
+    assert drafts["Claude"] == "# Plan\n\nThe whole of the plan, every step of it."
+    assert len(limits) == 2 and limits[1] == limits[0] * 2 + 6000
+    # Asked once more, not until it fits: the first try was the only one cut off here.
+    assert claude.stages().count("propose") == 2
+
+
 def test_what_is_not_an_issue_is_not_counted():
     def issue(draft: str, kind: str, problem: str, reason: str) -> str:
         why = f"reason: {reason}\n" if reason else ""

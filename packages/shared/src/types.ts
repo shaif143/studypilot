@@ -23,11 +23,7 @@ export type DocumentStatus = 'pending' | 'processing' | 'indexed' | 'partial' | 
  * only appears for material the student uploaded and labelled as a past paper.
  */
 export type Provenance =
-  | 'source_derived'
-  | 'ai_generated'
-  | 'past_paper'
-  | 'past_paper_variation'
-  | 'user';
+  'source_derived' | 'ai_generated' | 'past_paper' | 'past_paper_variation' | 'user';
 
 export interface ProviderInfo {
   key: string;
@@ -739,12 +735,7 @@ export interface DriveImportRequest {
 }
 
 export type DriveImportStatus =
-  | 'indexed'
-  | 'partial'
-  | 'failed'
-  | 'skipped'
-  | 'unchanged'
-  | 'removed';
+  'indexed' | 'partial' | 'failed' | 'skipped' | 'unchanged' | 'removed';
 
 export interface DriveImportOutcome {
   file_id: string;
@@ -1153,6 +1144,114 @@ export interface CouncilStartRequest {
   members?: Array<CouncilSeat['key']>;
   /** What the student wants, in their own words. */
   instructions?: string;
+}
+
+// --- several models working in a linked folder ------------------------------------
+/** One discussion inside a folder run: the plan, or the work. */
+export interface TeamDiscussion {
+  status?: 'running' | 'done';
+  phase?: string;
+  events?: CouncilEvent[];
+  result_markdown?: string;
+  consensus?: CouncilConsensus;
+  members?: CouncilRun['members'];
+  warnings?: string[];
+}
+
+export interface TeamQuestion {
+  id: string;
+  text: string;
+  /** The models that asked it. */
+  asked_by: string[];
+}
+
+/** A command the models want run on this Mac. Nothing runs until it is allowed. */
+export interface TeamPendingRun {
+  /** The command as written, for you to read. */
+  text?: string;
+  arguments?: string[];
+  /** The Python it will be run with. */
+  interpreter?: string;
+  /** Where it runs: the output folder. */
+  cwd?: string;
+  why?: string;
+  needs?: string;
+  /** How long its author expects it to take. */
+  minutes?: number;
+  proposed_by?: string;
+  attempt?: number;
+}
+
+/** One run of the code, and what it printed. */
+export interface TeamAttempt {
+  command: string;
+  interpreter: string;
+  network: boolean;
+  exit_code: number | null;
+  seconds: number;
+  output: string;
+  timed_out: boolean;
+  stopped: boolean;
+  ok: boolean;
+  /** What its author said after reading the output. */
+  note: string;
+  /** How many files were corrected after a failure. */
+  corrected?: number;
+  /** The models that confirmed the report says only what the run showed. */
+  confirmed_by?: string[];
+  objections?: Array<{ member: string; problem: string; reason?: string; fix?: string }>;
+}
+
+export interface TeamRun {
+  id: string;
+  workspace_id: string;
+  status:
+    'queued' | 'running' | 'waiting_answers' | 'waiting_approval' | 'done' | 'failed' | 'cancelled';
+  stage: 'explore' | 'requests' | 'plan' | 'work' | 'check' | 'approval' | 'run' | 'done';
+  phase_detail: string;
+  instructions: string;
+  members: CouncilRun['members'];
+  /** What the model that went through the folder reported. */
+  dossier: string;
+  scouting: Array<{ asked: string; summary: string }>;
+  /** The files every model was given in full. */
+  pack_files: string[];
+  questions: TeamQuestion[];
+  answers: Record<string, string>;
+  plan: TeamDiscussion;
+  work: TeamDiscussion;
+  files: Array<{ path: string; bytes: number }>;
+  pending_run: TeamPendingRun;
+  attempts: TeamAttempt[];
+  summary: string;
+  warnings: string[];
+  error: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface TeamState {
+  seats: CouncilSeat[];
+  run: TeamRun | null;
+  /** Whether code can be run on this machine at all: the Mac app, with its sandbox. */
+  can_run_code: boolean;
+  output_folder: string;
+}
+
+export interface TeamStartRequest {
+  allow_cloud?: boolean;
+  members?: Array<CouncilSeat['key']>;
+  instructions?: string;
+}
+
+/** Your answer to "may this command be run on your Mac?". */
+export interface TeamRunDecision {
+  allow: boolean;
+  network?: boolean;
+  timeout_minutes?: number;
+  interpreter?: string;
+  /** Run it again without asking after a correction, for the rest of this run. */
+  remember?: boolean;
 }
 
 // --- the Claude chat ---------------------------------------------------------

@@ -664,6 +664,31 @@ Claude is told a skill's scripts cannot be run.
 
 ---
 
+## 39. Code the models wrote runs on the student's Mac, in a sandbox, when allowed
+
+Models that read each other's code are still only reading it; whether it runs
+is a fact that only running gives. There were two places to run it.
+
+**A provider's cloud sandbox** (the code-execution tools the model vendors
+offer) is safe for the Mac by construction, but it cannot see the folder. An
+assignment's data is hundreds of recordings and the student's Python has the
+packages the course uses; both would have to be uploaded for every attempt,
+to a third party, and large data sets do not fit. It would also tie running
+to one vendor.
+
+**The student's own Mac** has the data and the packages. The risk is that the
+code was written by a model. So it runs only on four conditions, all enforced
+in `council/runner.py` and not asked of a model: the student sees the exact
+command and allows it; it is one Python program and its arguments, never a
+shell line; it runs under `sandbox-exec` with writes confined to the output
+folder, credentials unreadable and the network off unless the student turns
+it on for that run; and it has a clean environment and a time limit. Where
+that sandbox does not exist, nothing is run.
+
+Not done: installing packages (it would need the network and would change the
+student's environment), running anything but Python, and running on the
+hosted website, which has no folder of the student's to run in.
+
 ## 25. Deferred deliberately
 
 | Deferred | Reason |

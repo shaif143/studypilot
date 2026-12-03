@@ -1279,6 +1279,68 @@ class AssistantThreadCreate(BaseModel):
     model: str = ""
 
 
+class TeamStartRequest(BaseModel):
+    allow_cloud: bool = False
+    #: Seat only these models; empty seats every one that is ready.
+    members: list[Literal["anthropic", "openai", "gemini", "ollama"]] = Field(default_factory=list)
+    #: What the student wants, in their own words.
+    instructions: str = Field(default="", max_length=6000)
+
+
+class TeamAnswersRequest(BaseModel):
+    #: The student's answer to each question, by its id. A question left out is not answered.
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
+class TeamRunDecision(BaseModel):
+    """The student's answer to "may this command be run on your Mac?"."""
+
+    allow: bool
+    #: Let the program use the network. Off unless the student turns it on.
+    network: bool = False
+    timeout_minutes: float = Field(default=10, ge=0.1, le=180)
+    #: The Python to use, as a full path; empty uses the one that was found.
+    interpreter: str = Field(default="", max_length=1024)
+    #: Run it again without asking after a correction, for the rest of this run.
+    remember: bool = False
+
+
+class TeamRunOut(BaseModel):
+    model_config = ORM
+
+    id: str
+    workspace_id: str
+    status: str
+    stage: str
+    phase_detail: str = ""
+    instructions: str = ""
+    members: list[dict[str, Any]] = Field(default_factory=list)
+    dossier: str = ""
+    scouting: list[dict[str, Any]] = Field(default_factory=list)
+    #: The names of the files every model was given in full.
+    pack_files: list[str] = Field(default_factory=list)
+    questions: list[dict[str, Any]] = Field(default_factory=list)
+    answers: dict[str, Any] = Field(default_factory=dict)
+    plan: dict[str, Any] = Field(default_factory=dict)
+    work: dict[str, Any] = Field(default_factory=dict)
+    files: list[dict[str, Any]] = Field(default_factory=list)
+    pending_run: dict[str, Any] = Field(default_factory=dict)
+    attempts: list[dict[str, Any]] = Field(default_factory=list)
+    summary: str = ""
+    warnings: list[str] = Field(default_factory=list)
+    error: str = ""
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class TeamStateOut(BaseModel):
+    seats: list[CouncilSeatOut]
+    run: TeamRunOut | None = None
+    #: Whether code can be run on this machine at all (the Mac app, with its sandbox).
+    can_run_code: bool = False
+    output_folder: str = ""
+
+
 class WorkspaceIn(BaseModel):
     course_id: str
     path: str = Field(min_length=1, max_length=1024)

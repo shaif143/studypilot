@@ -301,7 +301,7 @@ export function CouncilPanel({ courseId, brief }: { courseId: string; brief: Doc
 }
 
 // --- who is at the table -----------------------------------------------------------------
-function Seats({
+export function Seats({
   seats,
   loading,
   leftOut,
@@ -594,7 +594,19 @@ function StepButton({
 }
 
 // --- one discussion and what it ended on -------------------------------------------------
-function RunView({ run, title }: { run: CouncilRun; title: string }) {
+export function RunView({
+  run,
+  title,
+  heading,
+  discussionOnly = false,
+}: {
+  run: CouncilRun;
+  title: string;
+  /** What the agreed text is called, when it is not the guide or the completed work. */
+  heading?: string;
+  /** Show how it ended and the discussion, and leave the agreed text to the caller. */
+  discussionOnly?: boolean;
+}) {
   const navigate = useNavigate();
   const text = KIND_TEXT[run.kind];
   const busy = isBusy(run);
@@ -676,23 +688,25 @@ function RunView({ run, title }: { run: CouncilRun; title: string }) {
             </div>
           ) : null}
 
-          <article className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-5 shadow-[var(--shadow-card)]">
-            <header className="mb-2 flex flex-wrap items-center gap-2">
-              <h3 className="min-w-0 flex-1 text-base font-semibold text-[var(--text-primary)]">
-                {text.title}
-              </h3>
-              <Button size="sm" variant="ghost" icon={<Download size={13} />} onClick={download}>
-                Save as a file
-              </Button>
-            </header>
-            <GroundedAnswer
-              markdown={run.result_markdown}
-              citations={citations}
-              onCitationClick={(citation) =>
-                navigate(`/study/${citation.document_id}?page=${citation.page_number}`)
-              }
-            />
-          </article>
+          {discussionOnly ? null : (
+            <article className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-5 shadow-[var(--shadow-card)]">
+              <header className="mb-2 flex flex-wrap items-center gap-2">
+                <h3 className="min-w-0 flex-1 text-base font-semibold text-[var(--text-primary)]">
+                  {heading ?? text.title}
+                </h3>
+                <Button size="sm" variant="ghost" icon={<Download size={13} />} onClick={download}>
+                  Save as a file
+                </Button>
+              </header>
+              <GroundedAnswer
+                markdown={run.result_markdown}
+                citations={citations}
+                onCitationClick={(citation) =>
+                  navigate(`/study/${citation.document_id}?page=${citation.page_number}`)
+                }
+              />
+            </article>
+          )}
           <p className="text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
             Written by AI models. Agreement between them is not proof: models can share a mistake,
             so check the work yourself. Check your module's rules on using AI before you submit

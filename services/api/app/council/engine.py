@@ -111,9 +111,27 @@ class Task:
     #: What the student asked for, in their own words.
     request: str = ""
 
+    #: Working in a linked folder: the plan names files, and the work is files.
+    in_folder: bool = False
+
+    @property
+    def long(self) -> bool:
+        """The finished work, as against a plan for it: it is given room to be written."""
+        return self.kind == "solution"
+
+    @property
+    def answer_tokens(self) -> int:
+        if not self.long:
+            return 4200
+        # Whole code files and a report in one reply.
+        return 20_000 if self.in_folder else 8000
+
     @property
     def instructions(self) -> str:
-        task = prompts.SOLUTION_TASK if self.kind == "solution" else prompts.GUIDE_TASK
+        if self.in_folder:
+            task = prompts.FOLDER_WORK_TASK if self.long else prompts.FOLDER_PLAN_TASK
+        else:
+            task = prompts.SOLUTION_TASK if self.kind == "solution" else prompts.GUIDE_TASK
         if self.files:
             task += prompts.FILES_RULE
         if self.style and self.kind == "solution":
@@ -302,18 +320,35 @@ class Discussion:
         it would leave the others unchecked. A local model is not retried: when
         it fails it has run out of time, and asking again would take as long.
         """
-        request = GenerationRequest(
-            system=system,
-            user=user,
-            question=self.task.brief_title,
-            max_output_tokens=max_tokens,
-            temperature=temperature,
-            timeout_seconds=member.timeout,
-        )
+
+        def generate(limit: int) -> tuple[str, bool]:
+            result = member.provider.generate(
+                GenerationRequest(
+                    system=system,
+                    user=user,
+                    question=self.task.brief_title,
+                    max_output_tokens=limit,
+                    temperature=temperature,
+                    timeout_seconds=member.timeout,
+                )
+            )
+            return (result.text or "").strip(), bool(getattr(result, "truncated", False))
+
         delays = () if member.local else RETRY_DELAYS
         for attempt in range(len(delays) + 1):
             try:
-                text = (member.provider.generate(request).text or "").strip()
+                text, cut_off = generate(max_tokens)
+                if text and cut_off and not member.local:
+                    # A model that thinks before it writes can spend the whole limit
+                    # thinking and stop a few lines into its answer. Half an answer
+                    # would be reviewed and voted on as if it were the whole of it,
+                    # so it is asked once more with room for both.
+                    log.info("council_member_cut_off", extra={"member": member.name})
+                    try:
+                        again, _ = generate(max_tokens * 2 + 6000)
+                    except Exception:
+                        again = ""
+                    text = max(text, again, key=len)
                 if text:
                     return text
                 failure: Exception = ValueError("it returned nothing")
@@ -397,6 +432,24 @@ class Discussion:
             parts.append(f"##### {label.upper()} #####\n{shown}")
         return "\n\n".join(parts)
 
+    # -- for stages that are not a discussion -----------------------------------------
+    def ask(self, member: Member, system: str, user: str, *, max_tokens: int) -> str:
+        """One model asked one thing, outside the five stages: the scout, the run, the fix."""
+        self._check()
+        return self._ask(
+            member, system, user, max_tokens=member.tokens(max_tokens), temperature=0.2
+        )
+
+    def ask_each(
+        self, phase: str, calls: dict[str, tuple[str, str]], *, max_tokens: int
+    ) -> dict[str, str]:
+        """Several models asked at once; one that fails is left out and said to be."""
+        return self._ask_each(phase, calls, max_tokens=max_tokens, temperature=0.2)
+
+    def vote(self, lead: str, text: str) -> tuple[list[str], list[dict[str, str]]]:
+        """Everyone but its author says whether they accept a text as it stands."""
+        return self._vote(lead, text, 1)
+
     # -- stage 1 ----------------------------------------------------------------------
     def _propose(self) -> dict[str, str]:
         self._phase("propose", "Each model is writing its own draft.")
@@ -405,11 +458,10 @@ class Discussion:
             member.name: (system, f"{self.task.block(member)}\n\nWrite your draft.")
             for member in self.members
         }
-        long = self.task.kind == "solution"
         arrived = self._ask_each(
             "propose",
             calls,
-            max_tokens=7000 if long else 3600,
+            max_tokens=max(3600, self.task.answer_tokens - 1000),
             temperature=0.3,
             # Shown as each arrives: a fast model's draft is readable while a slow one writes.
             on_reply=lambda name, text: self._emit(
@@ -653,7 +705,7 @@ class Discussion:
             reply = self._ask_each(
                 "synthesis",
                 {lead: (system, user)},
-                max_tokens=8000 if self.task.kind == "solution" else 4200,
+                max_tokens=self.task.answer_tokens,
                 temperature=0.2,
             )
             if lead in reply:
@@ -750,7 +802,7 @@ class Discussion:
                     f"{text}\n>>>\n\nThe objections:\n\n{listed}\n\nWrite the revised version.",
                 )
             },
-            max_tokens=8000 if self.task.kind == "solution" else 4200,
+            max_tokens=self.task.answer_tokens,
             temperature=0.2,
         )
         if lead not in reply:

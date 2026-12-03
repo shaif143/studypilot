@@ -65,6 +65,9 @@ import type {
   Topic,
   TranscriptStatus,
   UserSettings,
+  TeamRunDecision,
+  TeamStartRequest,
+  TeamState,
   Workspace,
   Workspaces,
   WritingSamples,
@@ -584,6 +587,23 @@ export class StudyPilotClient {
     this.request<Workspace>('/api/workspaces', { method: 'POST', body });
   unlinkWorkspace = (id: string) =>
     this.request<Workspaces>(`/api/workspaces/${id}`, { method: 'DELETE' });
+
+  // --- several models working in a linked folder --------------------------
+  teamState = (workspaceId: string, allowCloud: boolean) =>
+    this.request<TeamState>(`/api/workspaces/${workspaceId}/team`, {
+      query: { allow_cloud: allowCloud },
+    });
+  startTeam = (workspaceId: string, body: TeamStartRequest) =>
+    this.request<TeamState>(`/api/workspaces/${workspaceId}/team`, { method: 'POST', body });
+  answerTeam = (workspaceId: string, answers: Record<string, string>) =>
+    this.request<TeamState>(`/api/workspaces/${workspaceId}/team/answers`, {
+      method: 'POST',
+      body: { answers },
+    });
+  decideTeamRun = (workspaceId: string, body: TeamRunDecision) =>
+    this.request<TeamState>(`/api/workspaces/${workspaceId}/team/run`, { method: 'POST', body });
+  stopTeam = (workspaceId: string) =>
+    this.request<TeamState>(`/api/workspaces/${workspaceId}/team`, { method: 'DELETE' });
 
   // --- the student's own writing ------------------------------------------
   writingSamples = () => this.request<WritingSamples>('/api/writing-samples');
